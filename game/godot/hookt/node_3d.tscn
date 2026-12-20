@@ -1,0 +1,6 @@
+[gd_scene format=3 uid="uid://bj5oj83pbntaw"]
+
+[ext_resource type="Script" uid="uid://dwrqe6bcdopeh" path="res://scripts/core/CoreSmokeTest.cs" id="1_a202f"]
+
+[node name="Node3D" type="Node3D" unique_id=1428808954]
+script = ExtResource("1_a202f")

@@ -1,0 +1,193 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>ASCII Night Preview</title>
+<meta name="claude:search" content="A real-time ASCII-art render preview of a rainy night scene with a stone gatehouse, a tree, swaying grass and a campfire. Walk a small character around with WASD or arrow keys; the grass bends around it. Dark, moody, glyph-based look similar to an ASCII RPG prototype. Also known as an ASCII shader or text-mode rendering demo.">
+<style>
+:root{box-sizing:border-box;color-scheme:dark;--bg:#050714;--fg:#b9c4d8;--panel:rgba(5,7,20,.72);padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}
+html{scroll-padding-top:env(safe-area-inset-top,0px);height:100%}
+body{margin:0;height:100%;background:var(--bg);overflow:hidden;font:12px/1.5 "Courier New",monospace;color:var(--fg)}
+canvas{position:fixed;inset:0;width:100%;height:100%;display:block}
+#ui{position:fixed;left:12px;bottom:calc(12px + env(safe-area-inset-bottom,0px));background:var(--panel);padding:10px 12px;border:1px solid rgba(185,196,216,.18);display:grid;gap:6px}
+#ui label{display:grid;grid-template-columns:78px 1fr;align-items:center;gap:8px}
+#ui input[type=range]{width:110px}
+#ui p{margin:0;opacity:.7}
+</style>
+</head>
+<body>
+<canvas id="c"></canvas>
+<div id="ui">
+  <label>Rain <input id="rain" type="checkbox" checked></label>
+  <label>Wind <input id="wind" type="range" min="0" max="3" step=".1" value="1"></label>
+  <label>Glyph size <input id="gs" type="range" min="7" max="16" step="1" value="10"></label>
+  <p>Move with WASD or the arrow keys.</p>
+</div>
+<script>
+const cv=document.getElementById('c'),ctx=cv.getContext('2d');
+let W,H,dpr,cs=10,cw,ch,cols,rows,cells,fire,pl,bx,by,bl,bp,bs,nb,split,hz=.6;
+const S={rain:true,wind:1},keys={};
+const RS=" .:-=+*cxzvunoXO0#MW&8%B@$",RF=" .,'`;:\"~*io&8%@";
+function rng(a){return()=>{a|=0;a=a+0x6D2B79F5|0;let t=Math.imul(a^a>>>15,1|a);t=t+Math.imul(t^t>>>7,61|t)^t;return((t^t>>>14)>>>0)/4294967296}}
+function hash(x,y){let h=Math.imul(x,374761393)^Math.imul(y,668265263);h=Math.imul(h^(h>>>13),1274126177);return((h^(h>>>16))>>>0)/4294967296}
+
+/* ---------- Pass 1: low-res scene buffers, one cell per pixel ---------- */
+function layer(draw){const c=document.createElement('canvas');c.width=cols;c.height=rows;const g=c.getContext('2d');g.scale(cols,rows);draw(g);return g.getImageData(0,0,cols,rows).data}
+function stone(g){
+  const R=rng(7);
+  g.fillStyle='#4d5877';g.fillRect(0,.47,1,hz-.47);
+  const T=[[.02,.15,.33,'#5a6688'],[.18,.31,.38,'#505c7e'],[.34,.66,.29,'#626f93'],[.69,.82,.36,'#535f82'],[.85,.99,.32,'#5d6a8e']];
+  for(const [a,b,top,c] of T){
+    g.fillStyle=c;g.fillRect(a,top,b-a,hz-top);
+    const w=(b-a)/9;for(let i=0;i<9;i+=2)g.fillRect(a+i*w,top-.02,w,.02);
+    g.fillStyle='#e0aa62';
+    for(let k=0;k<3;k++)g.fillRect(a+.015+R()*(b-a-.04),top+.06+R()*(hz-top-.15),.006,.02);
+  }
+  g.globalCompositeOperation='destination-out';
+  g.beginPath();g.ellipse(.5,.5,.06,.09,0,0,7);g.fill();g.fillRect(.44,.5,.12,hz-.5);
+}
+function foliage(g){
+  const R=rng(3);
+  const blob=(cx,cy,rx,ry,n,h)=>{for(let i=0;i<n;i++){const a=R()*6.28,r=Math.sqrt(R());g.fillStyle=`hsl(${h+R()*28},${28+R()*22}%,${28+R()*26}%)`;g.beginPath();g.ellipse(cx+Math.cos(a)*r*rx,cy+Math.sin(a)*r*ry,.03+R()*.03,.025+R()*.03,0,0,7);g.fill()}};
+  g.fillStyle='hsl(25,30%,30%)';g.fillRect(.095,.3,.022,.3);
+  blob(.1,.2,.16,.2,90,160);blob(.94,.53,.07,.07,24,150);blob(.14,.58,.08,.05,22,170);
+}
+function bake(){
+  const A=layer(stone),B=layer(foliage),arr=[];
+  for(let y=0;y<rows;y++)for(let x=0;x<cols;x++){
+    const i=(y*cols+x)*4;let d,m;
+    if(B[i+3]>100){d=B;m=1}else if(A[i+3]>100){d=A;m=0}else continue;
+    const h=hash(x,y),k=m?1:(y%4===0?.7:1)*(.8+.35*h);
+    arr.push(x,y,d[i]*k,d[i+1]*k,d[i+2]*k,(.3*d[i]+.59*d[i+1]+.11*d[i+2])/255*k,m,h);
+  }
+  cells=new Float32Array(arr);
+}
+
+/* ---------- Pass 3: free glyph layer (grass blades, not grid-snapped) ---------- */
+function genGrass(){
+  const R=rng(11),n=Math.min(11000,W*H*.4/90|0),y0=H*hz,a=[];
+  for(let i=0;i<n;i++){const y=y0+Math.pow(R(),.85)*(H-y0);a.push([R()*W,y,(5+y/H*22)*(.6+R()*.8),R()*6.28,R()*3|0])}
+  a.sort((p,q)=>p[1]-q[1]);nb=n;
+  bx=new Float32Array(n);by=new Float32Array(n);bl=new Float32Array(n);bp=new Float32Array(n);bs=new Uint8Array(n);
+  a.forEach((v,i)=>{bx[i]=v[0];by[i]=v[1];bl[i]=v[2];bp[i]=v[3];bs[i]=v[4]});
+}
+const GB=[[30,92,66],[26,118,76],[52,108,58]];
+let parts=[],drops=[],t=0,fl=1;
+function drawGrass(from,to,bucketCols){
+  const P=bucketCols.map(()=>new Path2D()),R2=(H*.3)**2,wd=S.wind;
+  for(let i=from;i<to;i++){
+    const x=bx[i],y=by[i],L=bl[i];
+    let sw=(Math.sin(t*1.4+x*.012+bp[i]*.3)*.5+Math.sin(t*.6-x*.004+y*.006)*.9)*wd*L*.35;
+    const px=x-pl.x,py=(y-pl.y)*1.6,d2=px*px+py*py;
+    if(d2<3600){const d=Math.sqrt(d2);sw+=(px>=0?1:-1)*(1-d/60)*L*.9}
+    const dx=x-fire.x,dy=(y-fire.y)*1.5,f=fl*Math.exp(-(dx*dx+dy*dy)/R2);
+    const lv=Math.min(3,(f*4)|0),p=P[bs[i]*4+lv];
+    p.moveTo(x,y);p.lineTo(x+sw,y-L*.9);
+  }
+  ctx.lineWidth=1.3;ctx.lineCap='round';
+  bucketCols.forEach((c,k)=>{ctx.strokeStyle=c;ctx.stroke(P[k])});
+}
+function mkBuckets(){
+  const out=[];
+  for(let s=0;s<3;s++)for(let lv=0;lv<4;lv++){
+    const g=GB[s],w=lv*.2,k=1+lv*.3;
+    out.push(`rgba(${Math.min(255,g[0]*k*(1-w)+210*w)|0},${Math.min(255,g[1]*k*(1-w)+150*w)|0},${Math.min(255,g[2]*k*(1-w)+60*w)|0},.9)`);
+  }
+  return out;
+}
+
+function setup(){
+  dpr=Math.min(devicePixelRatio||1,2);W=innerWidth;H=innerHeight;
+  cv.width=W*dpr;cv.height=H*dpr;
+  ch=cs;cw=cs*.6;cols=Math.ceil(W/cw);rows=Math.ceil(H/ch);
+  fire={x:W*.6,y:H*.72};
+  if(!pl)pl={x:W*.5,y:H*.73};
+  pl.x=Math.min(Math.max(pl.x,W*.05),W*.95);
+  bake();genGrass();
+  drops=[];for(let i=0;i<260;i++)drops.push({x:Math.random()*W,y:Math.random()*H,v:700+Math.random()*500,l:10+Math.random()*16});
+}
+
+function frame(now){
+  const dt=Math.min(.05,(now-(frame.l||now))/1000);frame.l=now;t+=dt;
+  fl=.85+.12*Math.sin(t*17)+.08*Math.sin(t*31.7+1)+.05*Math.sin(t*5.3);
+  const sp=150*dt;
+  if(keys.a||keys.arrowleft)pl.x-=sp;if(keys.d||keys.arrowright)pl.x+=sp;
+  if(keys.w||keys.arrowup)pl.y-=sp*.7;if(keys.s||keys.arrowdown)pl.y+=sp*.7;
+  pl.x=Math.min(Math.max(pl.x,W*.05),W*.95);pl.y=Math.min(Math.max(pl.y,H*.64),H*.95);
+
+  ctx.setTransform(dpr,0,0,dpr,0,0);
+  const sky=ctx.createLinearGradient(0,0,0,H);
+  sky.addColorStop(0,'#04061a');sky.addColorStop(hz,'#0c1428');sky.addColorStop(hz+.01,'#050a0c');sky.addColorStop(1,'#030606');
+  ctx.fillStyle=sky;ctx.fillRect(0,0,W,H);
+
+  /* Pass 2: grid glyph pass. Each cell picks a glyph from its material ramp by lit brightness. */
+  ctx.font=`${cs}px "Courier New",monospace`;ctx.textAlign='center';ctx.textBaseline='middle';
+  const R2=(H*.32)**2;
+  for(let j=0;j<cells.length;j+=8){
+    const x=cells[j],y=cells[j+1],px=(x+.5)*cw,py=(y+.5)*ch,dx=px-fire.x,dy=(py-fire.y)*1.3;
+    const f=fl*Math.exp(-(dx*dx+dy*dy)/R2),L=.5+f*1.3,m=cells[j+6];
+    let b=Math.min(1,cells[j+5]*1.7*L);
+    const ramp=m?RF:RS;
+    let idx=b*(ramp.length-1);
+    if(m)idx+=Math.sin(t*1.7+cells[j+7]*40)*1.3;
+    idx=Math.min(ramp.length-1,idx|0);
+    if(idx<=0)continue;
+    const r=Math.min(255,cells[j+2]*(.6+f)+f*130),g=Math.min(255,cells[j+3]*(.6+f)+f*70),bl2=Math.min(255,cells[j+4]*(.6+f)+f*10);
+    ctx.fillStyle=`rgba(${r|0},${g|0},${bl2|0},${(.35+.65*b).toFixed(2)})`;
+    ctx.fillText(ramp[idx],px,py);
+  }
+
+  const B=mkBuckets();
+  if(!split||split.h!==pl.y){let lo=0,hi=nb;while(lo<hi){const mid=(lo+hi)>>1;by[mid]<pl.y?lo=mid+1:hi=mid}split={i:lo,h:pl.y}}
+  drawGrass(0,split.i,B);
+
+  /* player */
+  {const dx=pl.x-fire.x,dy=pl.y-fire.y,f=fl*Math.exp(-(dx*dx+dy*dy*1.5)/R2),c=Math.min(255,150+f*105)|0;
+   ctx.font=`${ch*1.5}px "Courier New",monospace`;ctx.fillStyle=`rgb(${c},${c-20},${c-60})`;
+   ctx.fillText('o',pl.x,pl.y-ch*4.2);ctx.fillText('/|\\',pl.x,pl.y-ch*2.8);ctx.fillText('/ \\',pl.x,pl.y-ch*1.4);
+   ctx.font=`bold ${Math.max(10,cs)+1}px "Courier New",monospace`;ctx.fillStyle='rgba(235,235,240,.9)';ctx.fillText('Wanderer',pl.x,pl.y-ch*6.2);}
+
+  drawGrass(split.i,nb,B);
+
+  /* fire: glyph particles + additive glow */
+  ctx.font=`${cs*1.4}px "Courier New",monospace`;
+  ctx.fillStyle='rgb(110,70,40)';ctx.fillText('=#=',fire.x,fire.y+2);
+  for(let i=0;i<90*dt+Math.random();i++)parts.push({x:fire.x+(Math.random()-.5)*14,y:fire.y-2,vx:(Math.random()-.5)*20,vy:-(40+Math.random()*60),l:1,r:.7+Math.random()*.6});
+  parts=parts.filter(p=>(p.l-=dt*p.r)>0);
+  for(const p of parts){
+    p.x+=p.vx*dt+Math.sin(t*6+p.y*.1)*.3;p.y+=p.vy*dt;
+    const g=p.l>.7?'*':p.l>.4?'^':p.l>.2?"'":'.';
+    ctx.fillStyle=`rgba(255,${60+p.l*170|0},${p.l*50|0},${Math.min(1,p.l*1.4).toFixed(2)})`;
+    ctx.fillText(g,p.x,p.y);
+  }
+  ctx.globalCompositeOperation='lighter';
+  const rg=ctx.createRadialGradient(fire.x,fire.y-10,0,fire.x,fire.y-10,H*.22*fl);
+  rg.addColorStop(0,'rgba(255,150,50,.35)');rg.addColorStop(1,'rgba(255,100,20,0)');
+  ctx.fillStyle=rg;ctx.fillRect(0,0,W,H);
+  ctx.globalCompositeOperation='source-over';
+
+  /* rain streaks */
+  if(S.rain){
+    ctx.strokeStyle='rgba(170,190,230,.4)';ctx.lineWidth=1;ctx.beginPath();
+    for(const d of drops){d.y+=d.v*dt;d.x-=d.v*dt*.25;if(d.y>H||d.x<0){d.y=-20;d.x=Math.random()*W*1.25}ctx.moveTo(d.x,d.y);ctx.lineTo(d.x-d.l*.25,d.y+d.l)}
+    ctx.stroke();
+  }
+
+  /* Pass 4: vignette */
+  const vg=ctx.createRadialGradient(W/2,H/2,Math.min(W,H)*.35,W/2,H/2,Math.max(W,H)*.75);
+  vg.addColorStop(0,'rgba(0,0,10,0)');vg.addColorStop(1,'rgba(0,0,10,.65)');
+  ctx.fillStyle=vg;ctx.fillRect(0,0,W,H);
+  requestAnimationFrame(frame);
+}
+
+addEventListener('keydown',e=>{keys[e.key.toLowerCase()]=true});
+addEventListener('keyup',e=>{keys[e.key.toLowerCase()]=false});
+addEventListener('resize',setup);
+document.getElementById('rain').onchange=e=>S.rain=e.target.checked;
+document.getElementById('wind').oninput=e=>S.wind=+e.target.value;
+document.getElementById('gs').oninput=e=>{cs=+e.target.value;setup()};
+setup();requestAnimationFrame(frame);
+</script>
+</body>
+</html>

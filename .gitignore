@@ -1,0 +1,11 @@
+# .NET
+bin/
+obj/
+*.user
+
+# Godot
+.godot/
+.mono/
+*.translation
+export_presets.cfg
+.DS_Store
