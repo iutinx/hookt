@@ -1,62 +1,116 @@
+#nullable enable
+using System.Linq;
+using System.Text.Json;
 using Godot;
 
-namespace Hookt;
+namespace Hookt.Render;
 
 /// <summary>
-/// Hosts the 3D world in a SubViewport and displays it through the ASCII grid shader.
-/// One glyph cell = CellWidth x CellHeight screen pixels. The world is rendered at
-/// 2x cell resolution (supersampled) and averaged per cell in the shader.
+/// ASCII renderer host.
+/// - Colour SubViewport renders the lit world (layer 1).
+/// - ID SubViewport renders material-id mirrors (layer 2) from the same camera.
+/// - Both cameras are snapped to the glyph grid in camera space; the sub-cell remainder is
+///   passed to the shader so scrolling stays smooth while glyphs stay locked to the world.
+/// Keys: +/- glyph size, F1 cycle debug view (glyphs / material ids / raw scene).
 /// </summary>
 public partial class AsciiView : Control
 {
     [Export] public PackedScene World = null!;
     [Export] public int CellWidth = 8;
     [Export] public int CellHeight = 16;
-    [Export] public int Supersample = 2;
+    [Export] public int SupersampleX = 2; // texels per cell horizontally; vertical = X * CellHeight / CellWidth
+    [Export] public float CameraSize = 18f; // world units visible vertically
 
-    private SubViewport _viewport = null!;
-    private TextureRect _display = null!;
+    private SubViewport _colorVp = null!, _idVp = null!;
+    private Camera3D _colorCam = null!, _idCam = null!;
     private ShaderMaterial _material = null!;
+    private IsoCamera? _iso;
+    private Vector2I _totalCells;
+    private int _debugView;
 
     public override void _Ready()
     {
+        ProcessPriority = 100; // after gameplay moved the IsoCamera
         SetAnchorsPreset(LayoutPreset.FullRect);
 
-        _viewport = new SubViewport { RenderTargetUpdateMode = SubViewport.UpdateMode.Always };
-        AddChild(_viewport);
-        _viewport.AddChild(World.Instantiate());
+        _colorVp = MakeViewport("ColorView");
+        _idVp = MakeViewport("IdView");
+        AddChild(_colorVp);
+        AddChild(_idVp);
+        // Both SubViewports inherit the root World3D, so they see the same scene.
+        _colorVp.AddChild(World.Instantiate());
 
-        _material = new ShaderMaterial
+        _colorCam = MakeCamera(GlyphTag.WorldLayer, null);
+        _colorVp.AddChild(_colorCam);
+        _idCam = MakeCamera(GlyphTag.IdLayer, new Godot.Environment
         {
-            Shader = GD.Load<Shader>("res://render/shaders/ascii_grid.gdshader"),
-        };
+            BackgroundMode = Godot.Environment.BGMode.Color,
+            BackgroundColor = Colors.Black,
+            AmbientLightSource = Godot.Environment.AmbientSource.Disabled,
+            TonemapMode = Godot.Environment.ToneMapper.Linear,
+        });
+        _idVp.AddChild(_idCam);
+        _colorCam.Current = true;
+        _idCam.Current = true;
+
+        _material = new ShaderMaterial { Shader = GD.Load<Shader>("res://render/shaders/ascii_grid.gdshader") };
         _material.SetShaderParameter("atlas", GD.Load<Texture2D>("res://render/glyph_atlas.png"));
+        _material.SetShaderParameter("id_tex", _idVp.GetTexture());
+        LoadRamps();
 
-        _display = new TextureRect
+        var display = new TextureRect
         {
-            Texture = _viewport.GetTexture(),
+            Texture = _colorVp.GetTexture(),
             ExpandMode = TextureRect.ExpandModeEnum.IgnoreSize,
             StretchMode = TextureRect.StretchModeEnum.Scale,
-            TextureFilter = CanvasItem.TextureFilterEnum.Linear,
+            TextureFilter = TextureFilterEnum.Linear,
             Material = _material,
         };
-        _display.SetAnchorsPreset(LayoutPreset.FullRect);
-        AddChild(_display);
+        display.SetAnchorsPreset(LayoutPreset.FullRect);
+        AddChild(display);
 
         Resized += UpdateGrid;
         UpdateGrid();
     }
 
+    public override void _Process(double delta)
+    {
+        _iso ??= GetTree().GetFirstNodeInGroup("iso_camera") as IsoCamera;
+        if (_iso == null) return;
+
+        var basis = _iso.ViewBasis;
+        var eye = _iso.EyePosition;
+
+        // World size of one glyph cell in camera space.
+        float cellY = CameraSize / _totalCells.Y;
+        float cellX = cellY * CellWidth / CellHeight;
+
+        // Snap the eye to a fixed lattice along the camera's right/up axes.
+        float a = eye.Dot(basis.X), b = eye.Dot(basis.Y);
+        float sa = Mathf.Round(a / cellX) * cellX, sb = Mathf.Round(b / cellY) * cellY;
+        var snapped = eye + basis.X * (sa - a) + basis.Y * (sb - b);
+
+        var xf = new Transform3D(basis, snapped);
+        _colorCam.GlobalTransform = xf;
+        _idCam.GlobalTransform = xf;
+        _material.SetShaderParameter("cell_offset", new Vector2((a - sa) / cellX, -(b - sb) / cellY));
+        _material.SetShaderParameter("cell_origin", new Vector2(Mathf.Round(a / cellX), -Mathf.Round(b / cellY)));
+    }
+
     public override void _UnhandledKeyInput(InputEvent e)
     {
-        if (e is InputEventKey { Pressed: true } k)
+        if (e is not InputEventKey { Pressed: true, Echo: false } k) return;
+        switch (k.Keycode)
         {
-            if (k.Keycode == Key.Equal) Resize(1);
-            else if (k.Keycode == Key.Minus) Resize(-1);
+            case Key.Equal: Resize(1); break;
+            case Key.Minus: Resize(-1); break;
+            case Key.F1:
+                _debugView = (_debugView + 1) % 3;
+                _material.SetShaderParameter("debug_view", _debugView);
+                break;
         }
     }
 
-    // +/- change glyph size (keeps 1:2 aspect).
     private void Resize(int step)
     {
         CellWidth = Mathf.Clamp(CellWidth + step, 4, 20);
@@ -66,10 +120,60 @@ public partial class AsciiView : Control
 
     private void UpdateGrid()
     {
-        var size = Size;
-        int cols = Mathf.Max(1, Mathf.CeilToInt(size.X / CellWidth));
-        int rows = Mathf.Max(1, Mathf.CeilToInt(size.Y / CellHeight));
-        _viewport.Size = new Vector2I(cols * Supersample, rows * Supersample);
-        _material.SetShaderParameter("grid", new Vector2(cols, rows));
+        int cols = Mathf.Max(1, Mathf.CeilToInt(Size.X / CellWidth));
+        int rows = Mathf.Max(1, Mathf.CeilToInt(Size.Y / CellHeight));
+        _totalCells = new Vector2I(cols + 2, rows + 2); // 1-cell margin each side for scrolling
+        int ssY = SupersampleX * CellHeight / CellWidth;
+        var vpSize = new Vector2I(_totalCells.X * SupersampleX, _totalCells.Y * ssY);
+        _colorVp.Size = vpSize;
+        _idVp.Size = vpSize;
+        _colorCam.Size = CameraSize;
+        _idCam.Size = CameraSize;
+        _material.SetShaderParameter("view_cells", new Vector2(cols, rows));
+        _material.SetShaderParameter("total_cells", (Vector2)_totalCells);
     }
+
+    private void LoadRamps()
+    {
+        using var f = FileAccess.Open("res://render/glyph_ramps.json", FileAccess.ModeFlags.Read);
+        using var doc = JsonDocument.Parse(f.GetAsText());
+        var root = doc.RootElement;
+        var mats = root.GetProperty("materials").EnumerateArray().ToArray();
+
+        var gains = new float[16];
+        var minOp = new float[16];
+        var lens = new int[16];
+        var jit = new float[16];
+        foreach (var m in mats)
+        {
+            int id = m.GetProperty("id").GetInt32();
+            gains[id] = m.GetProperty("gain").GetSingle();
+            minOp[id] = m.GetProperty("minOpacity").GetSingle();
+            jit[id] = m.TryGetProperty("jitter", out var j) ? j.GetSingle() : 0f;
+            lens[id] = new System.Globalization.StringInfo(m.GetProperty("ramp").GetString()!).LengthInTextElements;
+        }
+        _material.SetShaderParameter("atlas_cols", root.GetProperty("columns").GetInt32());
+        _material.SetShaderParameter("atlas_rows", mats.Length);
+        _material.SetShaderParameter("gains", gains);
+        _material.SetShaderParameter("min_opacity", minOp);
+        _material.SetShaderParameter("ramp_len", lens);
+        _material.SetShaderParameter("jitter", jit);
+    }
+
+    private static SubViewport MakeViewport(string name) => new()
+    {
+        Name = name,
+        RenderTargetUpdateMode = SubViewport.UpdateMode.Always,
+        Msaa3D = Viewport.Msaa.Disabled,
+    };
+
+    private Camera3D MakeCamera(uint cullMask, Godot.Environment? env) => new()
+    {
+        Projection = Camera3D.ProjectionType.Orthogonal,
+        Size = CameraSize,
+        Near = 0.1f,
+        Far = 300f,
+        CullMask = cullMask,
+        Environment = env,
+    };
 }

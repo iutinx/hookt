@@ -1,0 +1,14 @@
+{
+  "columns": 16,
+  "materials": [
+    { "id": 0, "name": "none"     , "ramp": " .:-=+*xoO0#M&@$"  , "gain": 2.0, "minOpacity": 0.30, "jitter": 0.10 },
+    { "id": 1, "name": "stone"    , "ramp": " .:-=+*#%@"        , "gain": 2.2, "minOpacity": 0.35, "jitter": 0.35 },
+    { "id": 2, "name": "foliage"  , "ramp": " .,'`;:\"~*io&8%@" , "gain": 2.4, "minOpacity": 0.35, "jitter": 0.45 },
+    { "id": 3, "name": "water"    , "ramp": " .,-~≈="           , "gain": 1.9, "minOpacity": 0.25, "jitter": 0.40 },
+    { "id": 4, "name": "sand"     , "ramp": " .,:;i!"           , "gain": 1.1, "minOpacity": 0.30, "jitter": 0.50 },
+    { "id": 5, "name": "wood"     , "ramp": " .:-=+≡#"          , "gain": 2.0, "minOpacity": 0.35, "jitter": 0.25 },
+    { "id": 6, "name": "grass"    , "ramp": " .,'\";vwW"        , "gain": 2.2, "minOpacity": 0.35, "jitter": 0.55 },
+    { "id": 7, "name": "fire"     , "ramp": " .'^*#@"           , "gain": 1.2, "minOpacity": 0.60, "jitter": 0.20 },
+    { "id": 8, "name": "character", "ramp": " .:oO@"            , "gain": 2.0, "minOpacity": 0.60, "jitter": 0.00 }
+  ]
+}
