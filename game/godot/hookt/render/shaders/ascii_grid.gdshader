@@ -58,7 +58,12 @@ void fragment() {
 	float h = hash(cell + cell_origin);
 	float b = clamp(lum * gains[mat] * (1.0 + jitter[mat] * (h - 0.5) * 2.0), 0.0, 1.0);
 	int len = max(ramp_len[mat], 2);
-	int idx = int(floor(b * float(len - 1) + 0.5));
+	float fidx = b * float(len - 1);
+	// Subtle leaf rustle for foliage (mat 2), matching the prototype.
+	if (mat == 2) {
+		fidx += sin(TIME * 1.7 + h * 40.0) * 1.1;
+	}
+	int idx = clamp(int(floor(fidx + 0.5)), 0, len - 1);
 
 	vec2 auv = vec2((float(idx) + local.x) / float(atlas_cols), (float(mat) + local.y) / float(atlas_rows));
 	vec2 scale = vec2(float(atlas_cols), float(atlas_rows));

@@ -25,6 +25,7 @@ public partial class AsciiView : Control
     private Camera3D _colorCam = null!, _idCam = null!;
     private ShaderMaterial _material = null!;
     private IsoCamera? _iso;
+    private World.WorldLighting? _lighting;
     private Vector2I _totalCells;
     private int _debugView;
 
@@ -95,6 +96,10 @@ public partial class AsciiView : Control
         _idCam.GlobalTransform = xf;
         _material.SetShaderParameter("cell_offset", new Vector2((a - sa) / cellX, -(b - sb) / cellY));
         _material.SetShaderParameter("cell_origin", new Vector2(Mathf.Round(a / cellX), -Mathf.Round(b / cellY)));
+
+        _lighting ??= GetTree().GetFirstNodeInGroup("world_lighting") as World.WorldLighting;
+        if (_lighting != null)
+            _material.SetShaderParameter("bg_color", _lighting.CurrentBgColor);
     }
 
     public override void _UnhandledKeyInput(InputEvent e)
