@@ -16,6 +16,7 @@ public partial class IslandBuilder : Node3D
         _lighting = new WorldLighting { Name = "WorldLighting" };
         AddChild(_lighting);
         BuildTerrain();
+        AddChild(new FreeGlyphFx { Name = "FreeGlyphFx" });
         AddChild(new IsoCamera { Name = "IsoCamera", Position = new Vector3(1, 0, 2) });
     }
 

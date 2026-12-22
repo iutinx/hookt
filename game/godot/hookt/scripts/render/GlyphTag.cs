@@ -25,6 +25,7 @@ public static class GlyphTag
 {
     public const uint WorldLayer = 1u << 0;
     public const uint IdLayer = 1u << 1;
+    public const uint FxLayer = 1u << 2;
 
     private static Shader? _idShader;
     private static readonly System.Collections.Generic.Dictionary<GlyphMat, ShaderMaterial> Cache = new();

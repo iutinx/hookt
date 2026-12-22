@@ -21,12 +21,12 @@ public partial class AsciiView : Control
     [Export] public int SupersampleX = 2; // texels per cell horizontally; vertical = X * CellHeight / CellWidth
     [Export] public float CameraSize = 18f; // world units visible vertically
 
-    private SubViewport _colorVp = null!, _idVp = null!;
-    private Camera3D _colorCam = null!, _idCam = null!;
+    private SubViewport _colorVp = null!, _idVp = null!, _fxVp = null!;
+    private Camera3D _colorCam = null!, _idCam = null!, _fxCam = null!;
     private ShaderMaterial _material = null!;
     private IsoCamera? _iso;
     private World.WorldLighting? _lighting;
-    private Vector2I _totalCells;
+    private Vector2I _viewCells, _totalCells;
     private int _debugView;
 
     public override void _Ready()
@@ -36,9 +36,11 @@ public partial class AsciiView : Control
 
         _colorVp = MakeViewport("ColorView");
         _idVp = MakeViewport("IdView");
+        _fxVp = MakeViewport("FxView", transparent: true);
         AddChild(_colorVp);
         AddChild(_idVp);
-        // Both SubViewports inherit the root World3D, so they see the same scene.
+        AddChild(_fxVp);
+        // All SubViewports inherit the root World3D, so they see the same scene.
         _colorVp.AddChild(World.Instantiate());
 
         _colorCam = MakeCamera(GlyphTag.WorldLayer, null);
@@ -51,8 +53,16 @@ public partial class AsciiView : Control
             TonemapMode = Godot.Environment.ToneMapper.Linear,
         });
         _idVp.AddChild(_idCam);
+        _fxCam = MakeCamera(GlyphTag.FxLayer, new Godot.Environment
+        {
+            BackgroundMode = Godot.Environment.BGMode.ClearColor,
+            AmbientLightSource = Godot.Environment.AmbientSource.Disabled,
+            TonemapMode = Godot.Environment.ToneMapper.Linear,
+        });
+        _fxVp.AddChild(_fxCam);
         _colorCam.Current = true;
         _idCam.Current = true;
+        _fxCam.Current = true;
 
         _material = new ShaderMaterial { Shader = GD.Load<Shader>("res://render/shaders/ascii_grid.gdshader") };
         _material.SetShaderParameter("atlas", GD.Load<Texture2D>("res://render/glyph_atlas.png"));
@@ -69,6 +79,29 @@ public partial class AsciiView : Control
         };
         display.SetAnchorsPreset(LayoutPreset.FullRect);
         AddChild(display);
+
+        // Full-res free-glyph FX layer composited smoothly on top of the grid pass.
+        var fxDisplay = new TextureRect
+        {
+            Name = "FxDisplay",
+            Texture = _fxVp.GetTexture(),
+            ExpandMode = TextureRect.ExpandModeEnum.IgnoreSize,
+            StretchMode = TextureRect.StretchModeEnum.Scale,
+            TextureFilter = TextureFilterEnum.Linear,
+            MouseFilter = MouseFilterEnum.Ignore,
+        };
+        fxDisplay.SetAnchorsPreset(LayoutPreset.FullRect);
+        AddChild(fxDisplay);
+
+        // Post-processing pass: soft bloom around bright glyphs/sparks + radial vignette.
+        var post = new ColorRect
+        {
+            Name = "PostProcess",
+            Material = new ShaderMaterial { Shader = GD.Load<Shader>("res://render/shaders/post_process.gdshader") },
+            MouseFilter = MouseFilterEnum.Ignore,
+        };
+        post.SetAnchorsPreset(LayoutPreset.FullRect);
+        AddChild(post);
 
         Resized += UpdateGrid;
         UpdateGrid();
@@ -94,6 +127,8 @@ public partial class AsciiView : Control
         var xf = new Transform3D(basis, snapped);
         _colorCam.GlobalTransform = xf;
         _idCam.GlobalTransform = xf;
+        // FX camera uses the unsnapped smooth transform so free glyphs glide smoothly.
+        _fxCam.GlobalTransform = new Transform3D(basis, eye);
         _material.SetShaderParameter("cell_offset", new Vector2((a - sa) / cellX, -(b - sb) / cellY));
         _material.SetShaderParameter("cell_origin", new Vector2(Mathf.Round(a / cellX), -Mathf.Round(b / cellY)));
 
@@ -127,13 +162,17 @@ public partial class AsciiView : Control
     {
         int cols = Mathf.Max(1, Mathf.CeilToInt(Size.X / CellWidth));
         int rows = Mathf.Max(1, Mathf.CeilToInt(Size.Y / CellHeight));
+        _viewCells = new Vector2I(cols, rows);
         _totalCells = new Vector2I(cols + 2, rows + 2); // 1-cell margin each side for scrolling
         int ssY = SupersampleX * CellHeight / CellWidth;
         var vpSize = new Vector2I(_totalCells.X * SupersampleX, _totalCells.Y * ssY);
         _colorVp.Size = vpSize;
         _idVp.Size = vpSize;
+        _fxVp.Size = new Vector2I(Mathf.Max(1, Mathf.RoundToInt(Size.X)), Mathf.Max(1, Mathf.RoundToInt(Size.Y)));
         _colorCam.Size = CameraSize;
         _idCam.Size = CameraSize;
+        // Match exact world-units-per-pixel of the visible (margin-trimmed) grid viewport.
+        _fxCam.Size = CameraSize * _viewCells.Y / _totalCells.Y;
         _material.SetShaderParameter("view_cells", new Vector2(cols, rows));
         _material.SetShaderParameter("total_cells", (Vector2)_totalCells);
     }
@@ -165,11 +204,12 @@ public partial class AsciiView : Control
         _material.SetShaderParameter("jitter", jit);
     }
 
-    private static SubViewport MakeViewport(string name) => new()
+    private static SubViewport MakeViewport(string name, bool transparent = false) => new()
     {
         Name = name,
         RenderTargetUpdateMode = SubViewport.UpdateMode.Always,
         Msaa3D = Viewport.Msaa.Disabled,
+        TransparentBg = transparent,
     };
 
     private Camera3D MakeCamera(uint cullMask, Godot.Environment? env) => new()

@@ -18,6 +18,9 @@ public partial class WorldLighting : Node3D
     [Export] public Vector3 FirePosition = new(-3f, 1.2f, 4f);
 
     public Color CurrentBgColor { get; private set; } = new("050714");
+    public float CurrentFireFlicker { get; private set; } = 1f;
+    /// <summary>0 at midnight, 1 at noon.</summary>
+    public float DayFactor => 0.5f - 0.5f * Mathf.Cos(TimeOfDay * Mathf.Tau);
 
     private Godot.Environment _env = null!;
     private DirectionalLight3D _skyLight = null!;
@@ -99,6 +102,7 @@ public partial class WorldLighting : Node3D
             + 0.12f * Mathf.Sin(_elapsed * 17f)
             + 0.08f * Mathf.Sin(_elapsed * 31.7f + 1f)
             + 0.05f * Mathf.Sin(_elapsed * 5.3f);
+        CurrentFireFlicker = fl;
 
         // Campfire shines brightest at night and dims slightly in bright noon daylight.
         float nightWeight = 0.65f + 0.35f * Mathf.Cos(TimeOfDay * Mathf.Tau);
