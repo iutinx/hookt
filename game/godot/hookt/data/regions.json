@@ -1,0 +1,41 @@
+[
+  {
+    "id": "region_starter",
+    "name": "Starter Isle",
+    "biome": "cozy_shore",
+    "zones": [
+      {
+        "id": "shallows",
+        "minCastDistance": 0.0,
+        "entries": [
+          { "fish": "fish_ashgill", "weight": 55 },
+          { "fish": "fish_cinderfin", "weight": 45 },
+          { "fish": "fish_moonscale", "weight": 40 },
+          { "fish": "fish_raindarter", "weight": 35 }
+        ]
+      },
+      {
+        "id": "deep",
+        "minCastDistance": 0.6,
+        "entries": [
+          { "fish": "fish_ashgill", "weight": 30 },
+          { "fish": "fish_moonscale", "weight": 45 },
+          { "fish": "fish_raindarter", "weight": 40 },
+          { "fish": "fish_ironcarp", "weight": 35 },
+          { "fish": "fish_lantern_eel", "weight": 20 }
+        ]
+      }
+    ],
+    "rarityWeights": {
+      "common": 60,
+      "uncommon": 25,
+      "rare": 10,
+      "epic": 4,
+      "legendary": 1
+    },
+    "weather": [
+      { "weather": "clear", "weight": 70 },
+      { "weather": "rain", "weight": 30 }
+    ]
+  }
+]

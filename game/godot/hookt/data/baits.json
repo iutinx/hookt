@@ -1,0 +1,31 @@
+[
+  {
+    "id": "bait_worm",
+    "name": "Shore Worm",
+    "price": 15,
+    "stack": 15,
+    "modifiers": [
+      { "stat": "biteSpeed", "type": "increased", "value": 20 }
+    ]
+  },
+  {
+    "id": "bait_glowgrub",
+    "name": "Glowgrub",
+    "price": 45,
+    "stack": 10,
+    "modifiers": [
+      { "stat": "luck", "type": "flat", "value": 25 },
+      { "stat": "biteSpeed", "type": "increased", "value": 15, "condition": { "timeOfDay": "night" } }
+    ]
+  },
+  {
+    "id": "bait_deep_lure",
+    "name": "Weighted Lure",
+    "price": 75,
+    "stack": 10,
+    "modifiers": [
+      { "stat": "luck", "type": "flat", "value": 40, "condition": { "zone": "deep" } },
+      { "stat": "resilience", "type": "flat", "value": 10 }
+    ]
+  }
+]

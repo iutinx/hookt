@@ -1,0 +1,38 @@
+[
+  {
+    "id": "mut_mossy",
+    "name": "Mossy",
+    "weight": 10,
+    "valueMultiplier": 1.4,
+    "tint": "#69b578",
+    "glow": false,
+    "conditions": null
+  },
+  {
+    "id": "mut_gilded",
+    "name": "Gilded",
+    "weight": 4,
+    "valueMultiplier": 2.2,
+    "tint": "#f4c95d",
+    "glow": false,
+    "conditions": null
+  },
+  {
+    "id": "mut_luminous",
+    "name": "Luminous",
+    "weight": 5,
+    "valueMultiplier": 2.5,
+    "tint": "#9ff7ff",
+    "glow": true,
+    "conditions": [{ "timeOfDay": "night" }]
+  },
+  {
+    "id": "mut_abyssal",
+    "name": "Abyssal",
+    "weight": 2,
+    "valueMultiplier": 3.5,
+    "tint": "#9d6bff",
+    "glow": true,
+    "conditions": [{ "zone": "deep" }]
+  }
+]

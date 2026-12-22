@@ -1,0 +1,55 @@
+[
+  {
+    "id": "rod_driftwood",
+    "name": "Driftwood Rod",
+    "price": 0,
+    "base": {
+      "control": 0.22,
+      "resilience": 10,
+      "lineStrength": 5,
+      "lureSpeed": 0,
+      "biteSpeed": 1.0,
+      "castDistance": 1.0,
+      "luck": 0
+    },
+    "modifiers": [],
+    "enchantSlots": 0
+  },
+  {
+    "id": "rod_cedar",
+    "name": "Cedar Rod",
+    "price": 180,
+    "base": {
+      "control": 0.28,
+      "resilience": 20,
+      "lineStrength": 12,
+      "lureSpeed": 15,
+      "biteSpeed": 1.15,
+      "castDistance": 1.2,
+      "luck": 15
+    },
+    "modifiers": [
+      { "stat": "luck", "type": "increased", "value": 15, "condition": { "timeOfDay": "night" } }
+    ],
+    "enchantSlots": 1
+  },
+  {
+    "id": "rod_tidecaller",
+    "name": "Tidecaller Rod",
+    "price": 650,
+    "base": {
+      "control": 0.34,
+      "resilience": 35,
+      "lineStrength": 25,
+      "lureSpeed": 30,
+      "biteSpeed": 1.35,
+      "castDistance": 1.5,
+      "luck": 35
+    },
+    "modifiers": [
+      { "stat": "value", "type": "increased", "value": 15 },
+      { "stat": "luck", "type": "flat", "value": 20, "condition": { "weather": "rain" } }
+    ],
+    "enchantSlots": 2
+  }
+]

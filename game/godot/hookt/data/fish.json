@@ -1,0 +1,74 @@
+[
+  {
+    "id": "fish_ashgill",
+    "name": "Ashgill",
+    "rarity": "common",
+    "tags": ["shallow"],
+    "baseValue": 12,
+    "weightKg": { "min": 0.3, "max": 2.1 },
+    "behavior": { "type": "steady", "speed": 0.35, "erratic": 0.1, "strength": 1.5 },
+    "conditions": null,
+    "glyph": { "char": "<°)))><", "color": "#c9b38a" },
+    "lore": "A pale shore minnow that gathers where wave foam settles."
+  },
+  {
+    "id": "fish_cinderfin",
+    "name": "Cinderfin",
+    "rarity": "common",
+    "tags": ["shallow"],
+    "baseValue": 16,
+    "weightKg": { "min": 0.4, "max": 2.6 },
+    "behavior": { "type": "steady", "speed": 0.42, "erratic": 0.18, "strength": 2.0 },
+    "conditions": { "timeOfDay": ["day", "dawn", "dusk"] },
+    "glyph": { "char": "<º(((><", "color": "#d98b5f" },
+    "lore": "Warm-bellied fish that basks near sunlit shallows."
+  },
+  {
+    "id": "fish_moonscale",
+    "name": "Moonscale",
+    "rarity": "uncommon",
+    "tags": ["night", "shallow"],
+    "baseValue": 34,
+    "weightKg": { "min": 0.8, "max": 4.2 },
+    "behavior": { "type": "darting", "speed": 0.58, "erratic": 0.32, "strength": 3.0 },
+    "conditions": { "timeOfDay": ["night", "dusk"] },
+    "glyph": { "char": "<*(((><", "color": "#9ec4f5" },
+    "lore": "Only surfaces after sundown; its scales reflect the moon like glass."
+  },
+  {
+    "id": "fish_raindarter",
+    "name": "Raindarter",
+    "rarity": "rare",
+    "tags": ["rain"],
+    "baseValue": 65,
+    "weightKg": { "min": 1.0, "max": 5.5 },
+    "behavior": { "type": "darting", "speed": 0.72, "erratic": 0.48, "strength": 4.2 },
+    "conditions": { "weather": ["rain"] },
+    "glyph": { "char": "<≈)))><", "color": "#6fd3e8" },
+    "lore": "Hunts insects knocked onto the water during heavy squalls."
+  },
+  {
+    "id": "fish_ironcarp",
+    "name": "Ironcarp",
+    "rarity": "epic",
+    "tags": ["deep", "heavy"],
+    "baseValue": 140,
+    "weightKg": { "min": 4.5, "max": 18.0 },
+    "behavior": { "type": "heavy", "speed": 0.48, "erratic": 0.25, "strength": 7.5 },
+    "conditions": null,
+    "glyph": { "char": "<#)))><", "color": "#8b98b8" },
+    "lore": "Sluggish and dense as anchor chain; tests any line cast past the drop-off."
+  },
+  {
+    "id": "fish_lantern_eel",
+    "name": "Lantern Eel",
+    "rarity": "legendary",
+    "tags": ["deep", "night"],
+    "baseValue": 360,
+    "weightKg": { "min": 3.0, "max": 14.0 },
+    "behavior": { "type": "erratic", "speed": 0.85, "erratic": 0.72, "strength": 9.0 },
+    "conditions": { "timeOfDay": ["night"] },
+    "glyph": { "char": "~~~*><", "color": "#ffd166" },
+    "lore": "Drifts up from the midnight trench like a drowned spark."
+  }
+]
