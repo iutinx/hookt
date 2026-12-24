@@ -175,8 +175,8 @@ public partial class FishingController : Node3D
     private void UpdateAimAndCanCast()
     {
         bool nearWater = IslandGeometry.IsNearWater(_player!.GlobalPosition.X, _player.GlobalPosition.Z);
-        Vector2 mouse = GetViewport().GetMousePosition();
-        bool hasWaterHit = _view!.ScreenToWaterPlane(mouse, IslandGeometry.WaterY, out var waterHit);
+        Vector2 mouse = _view!.GetLocalMousePosition();
+        bool hasWaterHit = _view.ScreenToWaterPlane(mouse, IslandGeometry.WaterY, out var waterHit);
         bool overWater = hasWaterHit && IslandGeometry.IsOverWater(waterHit.X, waterHit.Z);
 
         CanCastNow = nearWater && overWater && State == FishingState.Idle;

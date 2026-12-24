@@ -33,7 +33,8 @@ public partial class AsciiView : Control
     {
         AddToGroup("ascii_view");
         ProcessPriority = 100; // after gameplay moved the IsoCamera
-        SetAnchorsPreset(LayoutPreset.FullRect);
+        SetAnchorsAndOffsetsPreset(LayoutPreset.FullRect);
+        MouseFilter = MouseFilterEnum.Ignore;
 
         _colorVp = MakeViewport("ColorView");
         _idVp = MakeViewport("IdView");
@@ -41,8 +42,9 @@ public partial class AsciiView : Control
         AddChild(_colorVp);
         AddChild(_idVp);
         AddChild(_fxVp);
-        // All SubViewports inherit the root World3D, so they see the same scene.
-        _colorVp.AddChild(World.Instantiate());
+        // Host the 3D world directly under the root viewport so input & mouse coordinates
+        // work natively; all SubViewports share the same default World3D.
+        AddChild(World.Instantiate());
 
         _colorCam = MakeCamera(GlyphTag.WorldLayer, null);
         _colorVp.AddChild(_colorCam);
@@ -77,8 +79,9 @@ public partial class AsciiView : Control
             StretchMode = TextureRect.StretchModeEnum.Scale,
             TextureFilter = TextureFilterEnum.Linear,
             Material = _material,
+            MouseFilter = MouseFilterEnum.Ignore,
         };
-        display.SetAnchorsPreset(LayoutPreset.FullRect);
+        display.SetAnchorsAndOffsetsPreset(LayoutPreset.FullRect);
         AddChild(display);
 
         // Full-res free-glyph FX layer composited smoothly on top of the grid pass.
