@@ -423,7 +423,11 @@ public partial class MenuOverlay : Control
             ContentMarginTop = 4,
             ContentMarginBottom = 4,
         });
-        b.Pressed += onClick;
+        b.Pressed += () =>
+        {
+            AudioManager.Instance?.PlaySfx("ui_click", volumeDb: -6f);
+            onClick();
+        };
         return b;
     }
 

@@ -50,6 +50,7 @@ public partial class FishingController : Node3D
     private MeshInstance3D _lineNode = null!;
     private StandardMaterial3D _lineMat = null!;
     private float _reelRippleCooldown;
+    private float _reelTickCooldown;
 
     // Cast / bite internals
     private Vector3 _castStart, _castTarget, _bobberPos;
@@ -240,6 +241,7 @@ public partial class FishingController : Node3D
         _bobberPos = _castStart;
         _bobber.Visible = true;
         _lineNode.Visible = true;
+        AudioManager.Instance?.PlaySfx("cast", volumeDb: -2f, pitchScale: Mathf.Lerp(0.92f, 1.12f, Charge));
         State = FishingState.Casting;
     }
 
@@ -255,6 +257,7 @@ public partial class FishingController : Node3D
         if (t >= 1f)
         {
             _fx?.SpawnWaterSplash(_castTarget, intensity: 1.0f);
+            AudioManager.Instance?.PlaySfx("splash", volumeDb: -1f, pitchScale: 0.95f + (float)_rng.NextDouble() * 0.12f);
             double biteSpeed = Math.Max(0.25, GameSession.Instance.ComputeStat(Stat.BiteSpeed));
             _waitTimer = (float)((1.8 + _rng.NextDouble() * 2.8) / biteSpeed);
             _nextNibble = _waitTimer * 0.45f;
@@ -271,6 +274,7 @@ public partial class FishingController : Node3D
         {
             bob -= 0.16f;
             _fx?.SpawnWaterSplash(_castTarget, intensity: 0.65f);
+            AudioManager.Instance?.PlaySfx("nibble", volumeDb: -3f, pitchScale: 0.92f + (float)_rng.NextDouble() * 0.16f);
             _nextNibble = -1f;
         }
         _bobberPos = new Vector3(_castTarget.X, IslandGeometry.WaterY + 0.08f + bob, _castTarget.Z);
@@ -280,6 +284,7 @@ public partial class FishingController : Node3D
             ActiveCatch = GameSession.Instance.RollCatch(_normalizedCastDist);
             _biteWindow = 1.45f;
             _fx?.SpawnWaterSplash(_castTarget, intensity: 1.35f);
+            AudioManager.Instance?.PlaySfx("bite", volumeDb: 0f);
             _iso?.AddShake(0.18f, 0.24f);
             State = FishingState.Biting;
         }
@@ -313,8 +318,10 @@ public partial class FishingController : Node3D
         _fishRetargetTimer = 0.2f;
         Progress = 0.28f;
         _reelRippleCooldown = 0.1f;
+        _reelTickCooldown = 0.12f;
         _iso?.AddShake(0.12f, 0.15f);
         _fx?.SpawnWaterSplash(_castTarget, intensity: 1.15f);
+        AudioManager.Instance?.PlaySfx("hook", volumeDb: -1f);
         State = FishingState.Reeling;
     }
 
@@ -387,6 +394,14 @@ public partial class FishingController : Node3D
             _reelRippleCooldown = 0.34f;
         }
 
+        _reelTickCooldown -= dt;
+        if (_reelTickCooldown <= 0f)
+        {
+            float pitch = IsOverlapping ? 0.95f + Progress * 0.35f : 0.72f;
+            AudioManager.Instance?.PlaySfx("reel_tick", volumeDb: IsOverlapping ? -8f : -12f, pitchScale: pitch);
+            _reelTickCooldown = IsOverlapping ? 0.13f : 0.24f;
+        }
+
         if (Progress >= 1f)
         {
             var (_, isNew, isRec) = GameSession.Instance.RecordCatch(ActiveCatch);
@@ -395,11 +410,14 @@ public partial class FishingController : Node3D
             _revealTimer = 3.6f;
             _iso?.AddShake(0.22f, 0.28f);
             _fx?.SpawnWaterSplash(tugPos, intensity: 1.5f);
+            bool rare = isNew || ActiveCatch.Fish.Rarity >= Rarity.Rare || ActiveCatch.Mutation != null;
+            AudioManager.Instance?.PlaySfx(rare ? "catch_rare" : "catch", volumeDb: -1f);
             State = FishingState.Reveal;
         }
         else if (Progress <= 0f)
         {
             _iso?.AddShake(0.15f, 0.20f);
+            AudioManager.Instance?.PlaySfx("escape", volumeDb: -2f);
             ShowToast($"{fish.Name} escaped!");
             CancelToIdle();
         }

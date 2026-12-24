@@ -102,14 +102,22 @@ public partial class GameSession : Node
     public int SellFish(Guid instanceId)
     {
         int earned = Profile.SellFish(instanceId);
-        if (earned > 0) NotifyAndSave();
+        if (earned > 0)
+        {
+            AudioManager.Instance?.PlaySfx("coin", volumeDb: -3f);
+            NotifyAndSave();
+        }
         return earned;
     }
 
     public int SellAllUnlocked()
     {
         int earned = Profile.SellAllUnlocked();
-        if (earned > 0) NotifyAndSave();
+        if (earned > 0)
+        {
+            AudioManager.Instance?.PlaySfx("coin", volumeDb: -2f);
+            NotifyAndSave();
+        }
         return earned;
     }
 
@@ -125,6 +133,7 @@ public partial class GameSession : Node
         if (!Db.Rods.TryGetValue(rodId, out var rod)) return false;
         if (!Profile.BuyRod(rod)) return false;
         Profile.EquipRod(rod.Id);
+        AudioManager.Instance?.PlaySfx("coin", volumeDb: -2f, pitchScale: 1.08f);
         NotifyAndSave();
         return true;
     }
@@ -141,6 +150,7 @@ public partial class GameSession : Node
         if (!Db.Baits.TryGetValue(baitId, out var bait)) return false;
         if (!Profile.BuyBait(bait)) return false;
         if (Profile.EquippedBaitId is null) Profile.EquipBait(bait.Id);
+        AudioManager.Instance?.PlaySfx("coin", volumeDb: -4f, pitchScale: 1.05f);
         NotifyAndSave();
         return true;
     }
