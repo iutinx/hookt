@@ -23,6 +23,7 @@ public partial class FreeGlyphFx : Node3D
 
     private WorldLighting? _lighting;
     private IsoCamera? _iso;
+    private Node3D? _player;
     private ShaderMaterial _grassMat = null!;
     private MultiMesh _sparkMm = null!, _rainMm = null!, _splashMm = null!;
     private MultiMeshInstance3D _rainNode = null!, _splashNode = null!;
@@ -39,6 +40,7 @@ public partial class FreeGlyphFx : Node3D
 
     public override void _Ready()
     {
+        AddToGroup("free_glyph_fx");
         ParseCliArgs();
         BuildGrass();
         BuildSparks();
@@ -62,6 +64,7 @@ public partial class FreeGlyphFx : Node3D
         _time += dt;
         _lighting ??= GetTree().GetFirstNodeInGroup("world_lighting") as WorldLighting;
         _iso ??= GetTree().GetFirstNodeInGroup("iso_camera") as IsoCamera;
+        _player ??= GetTree().GetFirstNodeInGroup("player") as Node3D;
 
         float flicker = _lighting?.CurrentFireFlicker ?? 1f;
         float day = _lighting?.DayFactor ?? 0f;
@@ -70,6 +73,8 @@ public partial class FreeGlyphFx : Node3D
         _grassMat.SetShaderParameter("fire_flicker", flicker);
         _grassMat.SetShaderParameter("day_factor", day);
         _grassMat.SetShaderParameter("fire_pos", FirePosition);
+        if (_player != null)
+            _grassMat.SetShaderParameter("player_pos", _player.GlobalPosition);
 
         UpdateSparks(dt);
         if (RainEnabled)

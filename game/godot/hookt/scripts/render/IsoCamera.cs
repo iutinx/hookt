@@ -16,6 +16,7 @@ public partial class IsoCamera : Node3D
     [Export] public float PanSpeed = 10f;
 
     private bool _autoPan;
+    private Node3D? _follow;
 
     public Basis ViewBasis => Basis.FromEuler(new Vector3(Mathf.DegToRad(Pitch), Mathf.DegToRad(Yaw), 0));
     public Vector3 EyePosition => GlobalPosition + ViewBasis.Z * Distance;
@@ -28,6 +29,17 @@ public partial class IsoCamera : Node3D
 
     public override void _Process(double delta)
     {
+        if (!_autoPan)
+        {
+            _follow ??= GetTree().GetFirstNodeInGroup("player") as Node3D;
+            if (_follow != null)
+            {
+                var target = new Vector3(_follow.GlobalPosition.X, 0f, _follow.GlobalPosition.Z);
+                GlobalPosition = GlobalPosition.Lerp(target, Mathf.Min(1f, (float)delta * 7f));
+                return;
+            }
+        }
+
         var input = Vector2.Zero;
         if (Input.IsKeyPressed(Key.W) || Input.IsKeyPressed(Key.Up)) input.Y -= 1;
         if (Input.IsKeyPressed(Key.S) || Input.IsKeyPressed(Key.Down)) input.Y += 1;

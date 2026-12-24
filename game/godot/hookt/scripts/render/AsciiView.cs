@@ -31,6 +31,7 @@ public partial class AsciiView : Control
 
     public override void _Ready()
     {
+        AddToGroup("ascii_view");
         ProcessPriority = 100; // after gameplay moved the IsoCamera
         SetAnchorsPreset(LayoutPreset.FullRect);
 
@@ -103,6 +104,9 @@ public partial class AsciiView : Control
         post.SetAnchorsPreset(LayoutPreset.FullRect);
         AddChild(post);
 
+        // Crisp monospace UI layer above post-processing.
+        AddChild(new UI.FishingHud { Name = "FishingHud" });
+
         Resized += UpdateGrid;
         UpdateGrid();
     }
@@ -149,6 +153,26 @@ public partial class AsciiView : Control
                 _material.SetShaderParameter("debug_view", _debugView);
                 break;
         }
+    }
+
+    /// <summary>Intersects a screen-space mouse position with the horizontal water plane y = waterY.</summary>
+    public bool ScreenToWaterPlane(Vector2 screenPos, float waterY, out Vector3 worldHit)
+    {
+        Vector3 origin = _fxCam.ProjectRayOrigin(screenPos);
+        Vector3 dir = _fxCam.ProjectRayNormal(screenPos);
+        if (Mathf.Abs(dir.Y) < 0.0001f)
+        {
+            worldHit = Vector3.Zero;
+            return false;
+        }
+        float t = (waterY - origin.Y) / dir.Y;
+        if (t < 0f)
+        {
+            worldHit = Vector3.Zero;
+            return false;
+        }
+        worldHit = origin + dir * t;
+        return true;
     }
 
     private void Resize(int step)

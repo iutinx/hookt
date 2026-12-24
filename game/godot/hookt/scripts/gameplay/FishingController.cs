@@ -1,0 +1,470 @@
+#nullable enable
+using System;
+using Godot;
+using Hookt.Core.Content;
+using Hookt.Core.Fishing;
+using Hookt.Core.Stats;
+using Hookt.Render;
+using Hookt.World;
+
+namespace Hookt.Gameplay;
+
+public enum FishingState { Idle, Charging, Casting, Waiting, Biting, Reeling, Reveal }
+
+/// <summary>
+/// Full fishing loop controller: aim on water, hold-to-charge cast, bobber arc,
+/// bite wait & hook window, Fisch-style hold-LMB reel minigame, and catch reveal.
+/// </summary>
+public partial class FishingController : Node3D
+{
+    public FishingState State { get; private set; } = FishingState.Idle;
+    public bool CanCastNow { get; private set; }
+    public float Charge { get; private set; }
+    public string ProjectedZone => Charge >= 0.6f ? "DEEP" : "SHALLOWS";
+
+    // Reel minigame state (read by FishingHud)
+    public float BarPos { get; private set; } = 0.35f;
+    public float BarWidth { get; private set; } = 0.24f;
+    public float FishPos { get; private set; } = 0.5f;
+    public float Progress { get; private set; } = 0.25f;
+    public bool IsOverlapping => Mathf.Abs(FishPos - BarPos) <= BarWidth * 0.5f;
+
+    // Reveal / status feedback
+    public CatchResult? ActiveCatch { get; private set; }
+    public bool LastIsNewSpecies { get; private set; }
+    public bool LastIsNewRecord { get; private set; }
+    public string StatusToast { get; private set; } = "";
+    private float _toastTimer;
+
+    private PlayerController? _player;
+    private AsciiView? _view;
+
+    // 3D FX visuals on GlyphTag.FxLayer
+    private MeshInstance3D _aimMarker = null!;
+    private Node3D _bobber = null!;
+    private ImmediateMesh _lineMesh = null!;
+    private MeshInstance3D _lineNode = null!;
+
+    // Cast / bite internals
+    private Vector3 _castStart, _castTarget, _bobberPos;
+    private float _castElapsed, _castDuration = 0.45f;
+    private float _normalizedCastDist;
+    private float _waitTimer, _nextNibble, _biteWindow, _revealTimer;
+    private float _bobPhase;
+
+    // Reel internals
+    private float _barVel;
+    private float _fishTarget = 0.5f;
+    private float _fishRetargetTimer;
+    private float _fishVel;
+    private bool _chargeRising = true;
+    private readonly Random _rng = new();
+
+    public override void _Ready()
+    {
+        AddToGroup("fishing_controller");
+        BuildVisuals();
+    }
+
+    public override void _Process(double delta)
+    {
+        float dt = Mathf.Min(0.05f, (float)delta);
+        _bobPhase += dt;
+        if (_toastTimer > 0f)
+        {
+            _toastTimer -= dt;
+            if (_toastTimer <= 0f) StatusToast = "";
+        }
+
+        _player ??= GetTree().GetFirstNodeInGroup("player") as PlayerController;
+        _view ??= GetTree().GetFirstNodeInGroup("ascii_view") as AsciiView;
+        if (_player == null || _view == null) return;
+
+        UpdateAimAndCanCast();
+
+        switch (State)
+        {
+            case FishingState.Idle:
+                _player.MovementLocked = false;
+                _bobber.Visible = false;
+                _lineNode.Visible = false;
+                break;
+
+            case FishingState.Charging:
+                _player.MovementLocked = true;
+                UpdateCharge(dt);
+                break;
+
+            case FishingState.Casting:
+                UpdateCasting(dt);
+                break;
+
+            case FishingState.Waiting:
+                UpdateWaiting(dt);
+                break;
+
+            case FishingState.Biting:
+                UpdateBiting(dt);
+                break;
+
+            case FishingState.Reeling:
+                UpdateReeling(dt);
+                break;
+
+            case FishingState.Reveal:
+                _player.MovementLocked = false;
+                _bobber.Visible = false;
+                _lineNode.Visible = false;
+                _revealTimer -= dt;
+                if (_revealTimer <= 0f) State = FishingState.Idle;
+                break;
+        }
+
+        if (_bobber.Visible)
+        {
+            _bobber.GlobalPosition = _bobberPos;
+            UpdateLineMesh();
+        }
+    }
+
+    public override void _UnhandledInput(InputEvent e)
+    {
+        if (e is InputEventMouseButton { ButtonIndex: MouseButton.Left } mb)
+        {
+            if (mb.Pressed) OnLeftPressed();
+            else OnLeftReleased();
+        }
+        else if (e is InputEventKey { Pressed: true, Echo: false, Keycode: Key.Escape })
+        {
+            if (State is FishingState.Charging or FishingState.Waiting or FishingState.Biting)
+                CancelToIdle();
+        }
+    }
+
+    private void OnLeftPressed()
+    {
+        if (State == FishingState.Reveal)
+        {
+            State = FishingState.Idle;
+            return;
+        }
+        if (State == FishingState.Idle && CanCastNow)
+        {
+            State = FishingState.Charging;
+            Charge = 0.08f;
+            _chargeRising = true;
+            StatusToast = "";
+        }
+        else if (State == FishingState.Waiting)
+        {
+            ShowToast("Reeled in too early.");
+            CancelToIdle();
+        }
+        else if (State == FishingState.Biting)
+        {
+            StartReeling();
+        }
+    }
+
+    private void OnLeftReleased()
+    {
+        if (State == FishingState.Charging)
+            LaunchCast();
+    }
+
+    private void UpdateAimAndCanCast()
+    {
+        bool nearWater = IslandGeometry.IsNearWater(_player!.GlobalPosition.X, _player.GlobalPosition.Z);
+        Vector2 mouse = GetViewport().GetMousePosition();
+        bool hasWaterHit = _view!.ScreenToWaterPlane(mouse, IslandGeometry.WaterY, out var waterHit);
+        bool overWater = hasWaterHit && IslandGeometry.IsOverWater(waterHit.X, waterHit.Z);
+
+        CanCastNow = nearWater && overWater && State == FishingState.Idle;
+
+        if (State is FishingState.Idle or FishingState.Charging && nearWater && overWater)
+        {
+            Vector3 from = new(_player.GlobalPosition.X, IslandGeometry.WaterY, _player.GlobalPosition.Z);
+            Vector3 dir = waterHit - from;
+            dir.Y = 0f;
+            float maxDist = 11.5f * (float)GameSession.Instance.ComputeStat(Stat.CastDistance);
+            float dist = State == FishingState.Charging
+                ? Mathf.Lerp(2.5f, maxDist, Charge)
+                : Mathf.Clamp(dir.Length(), 2.5f, maxDist);
+
+            Vector3 clamped = dir.LengthSquared() > 0.01f
+                ? from + dir.Normalized() * dist
+                : from + _player.FacingDir * dist;
+
+            _castTarget = clamped;
+            _aimMarker.Visible = true;
+            _aimMarker.GlobalPosition = new Vector3(clamped.X, IslandGeometry.WaterY + 0.06f, clamped.Z);
+            if (State == FishingState.Charging)
+                _player.FacePoint(clamped);
+        }
+        else
+        {
+            _aimMarker.Visible = false;
+        }
+    }
+
+    private void UpdateCharge(float dt)
+    {
+        float speed = 1.15f;
+        Charge += (_chargeRising ? speed : -speed) * dt;
+        if (Charge >= 1f) { Charge = 1f; _chargeRising = false; }
+        else if (Charge <= 0.08f) { Charge = 0.08f; _chargeRising = true; }
+    }
+
+    private void LaunchCast()
+    {
+        _aimMarker.Visible = false;
+        _castStart = _player!.RodTipWorldPos;
+        _normalizedCastDist = Charge;
+        _castElapsed = 0f;
+        _castDuration = Mathf.Lerp(0.32f, 0.55f, Charge);
+        _bobberPos = _castStart;
+        _bobber.Visible = true;
+        _lineNode.Visible = true;
+        State = FishingState.Casting;
+    }
+
+    private void UpdateCasting(float dt)
+    {
+        _castElapsed += dt;
+        float t = Mathf.Clamp(_castElapsed / _castDuration, 0f, 1f);
+        Vector3 p = _castStart.Lerp(_castTarget, t);
+        p.Y += Mathf.Sin(t * Mathf.Pi) * Mathf.Lerp(1.6f, 3.6f, _normalizedCastDist);
+        _bobberPos = p;
+
+        if (t >= 1f)
+        {
+            double biteSpeed = Math.Max(0.25, GameSession.Instance.ComputeStat(Stat.BiteSpeed));
+            _waitTimer = (float)((1.8 + _rng.NextDouble() * 2.8) / biteSpeed);
+            _nextNibble = _waitTimer * 0.45f;
+            State = FishingState.Waiting;
+        }
+    }
+
+    private void UpdateWaiting(float dt)
+    {
+        _waitTimer -= dt;
+        float bob = Mathf.Sin(_bobPhase * 3.8f) * 0.06f;
+
+        if (_waitTimer <= _nextNibble && _nextNibble > 0.4f)
+        {
+            bob -= 0.14f;
+            _nextNibble = -1f;
+        }
+        _bobberPos = new Vector3(_castTarget.X, IslandGeometry.WaterY + 0.08f + bob, _castTarget.Z);
+
+        if (_waitTimer <= 0f)
+        {
+            ActiveCatch = GameSession.Instance.RollCatch(_normalizedCastDist);
+            _biteWindow = 1.45f;
+            State = FishingState.Biting;
+        }
+    }
+
+    private void UpdateBiting(float dt)
+    {
+        _biteWindow -= dt;
+        float dip = -0.18f + Mathf.Sin(_bobPhase * 28f) * 0.10f;
+        _bobberPos = new Vector3(
+            _castTarget.X + Mathf.Sin(_bobPhase * 22f) * 0.08f,
+            IslandGeometry.WaterY + 0.05f + dip,
+            _castTarget.Z);
+
+        if (_biteWindow <= 0f)
+        {
+            ShowToast("Missed the bite!");
+            CancelToIdle();
+        }
+    }
+
+    private void StartReeling()
+    {
+        double control = GameSession.Instance.ComputeStat(Stat.Control);
+        BarWidth = Mathf.Clamp((float)control, 0.14f, 0.55f);
+        BarPos = 0.5f;
+        _barVel = 0f;
+        FishPos = 0.5f;
+        _fishTarget = 0.5f;
+        _fishVel = 0f;
+        _fishRetargetTimer = 0.2f;
+        Progress = 0.28f;
+        State = FishingState.Reeling;
+    }
+
+    private void UpdateReeling(float dt)
+    {
+        var fish = ActiveCatch!.Fish;
+        var beh = fish.Behavior;
+        double resilience = Math.Max(0.0, GameSession.Instance.ComputeStat(Stat.Resilience));
+        // Higher rod resilience slows and calms the fish's erratic movements.
+        float damp = 1f / (1f + (float)resilience * 0.015f);
+
+        // Player catch bar physics: hold LMB pushes right, release falls left.
+        bool holding = Input.IsMouseButtonPressed(MouseButton.Left);
+        float accel = holding ? 2.65f : -2.45f;
+        _barVel = Mathf.Clamp(_barVel + accel * dt, -1.35f, 1.35f);
+        BarPos += _barVel * dt;
+
+        float half = BarWidth * 0.5f;
+        if (BarPos < half) { BarPos = half; _barVel = Mathf.Max(0f, -_barVel * 0.25f); }
+        else if (BarPos > 1f - half) { BarPos = 1f - half; _barVel = Mathf.Min(0f, -_barVel * 0.25f); }
+
+        // Fish marker AI driven by FishBehaviorType.
+        _fishRetargetTimer -= dt;
+        if (_fishRetargetTimer <= 0f)
+        {
+            float range = beh.Type switch
+            {
+                FishBehaviorType.Steady => 0.25f,
+                FishBehaviorType.Heavy => 0.35f,
+                FishBehaviorType.Darting => 0.72f,
+                FishBehaviorType.Erratic => 0.85f,
+                _ => 0.4f,
+            };
+            float deltaTarget = ((float)_rng.NextDouble() * 2f - 1f) * range;
+            _fishTarget = Mathf.Clamp(FishPos + deltaTarget, 0.06f, 0.94f);
+            float baseWait = beh.Type switch
+            {
+                FishBehaviorType.Steady => 1.15f,
+                FishBehaviorType.Heavy => 1.30f,
+                FishBehaviorType.Darting => 0.55f,
+                FishBehaviorType.Erratic => 0.38f,
+                _ => 0.8f,
+            };
+            _fishRetargetTimer = Mathf.Max(0.22f, baseWait * (1.25f - (float)beh.Erratic * 0.6f) / damp);
+        }
+
+        float maxFishSpeed = (0.35f + (float)beh.Speed * 0.95f) * damp;
+        float desiredVel = Mathf.Clamp((_fishTarget - FishPos) * 4.5f, -maxFishSpeed, maxFishSpeed);
+        _fishVel = Mathf.Lerp(_fishVel, desiredVel, Mathf.Min(1f, dt * (beh.Type == FishBehaviorType.Heavy ? 3.5f : 8.0f)));
+        FishPos = Mathf.Clamp(FishPos + _fishVel * dt, 0.04f, 0.96f);
+
+        // Progress fills while overlapping, drains gently when outside.
+        float fillRate = 0.28f;
+        float drainRate = 0.16f + (float)beh.Strength * 0.012f * damp;
+        Progress = Mathf.Clamp(Progress + (IsOverlapping ? fillRate : -drainRate) * dt, 0f, 1f);
+
+        // Bobber pulls toward the player as Progress increases, with tug jitter.
+        Vector3 shoreTarget = _player!.GlobalPosition + _player.FacingDir * 1.4f;
+        shoreTarget.Y = IslandGeometry.WaterY + 0.05f;
+        Vector3 tugPos = _castTarget.Lerp(shoreTarget, Progress * 0.75f);
+        tugPos.X += Mathf.Sin(_bobPhase * 20f) * 0.14f;
+        tugPos.Z += Mathf.Cos(_bobPhase * 17f) * 0.14f;
+        tugPos.Y = IslandGeometry.WaterY + 0.04f + Mathf.Sin(_bobPhase * 26f) * 0.08f;
+        _bobberPos = tugPos;
+
+        if (Progress >= 1f)
+        {
+            var (_, isNew, isRec) = GameSession.Instance.RecordCatch(ActiveCatch);
+            LastIsNewSpecies = isNew;
+            LastIsNewRecord = isRec;
+            _revealTimer = 3.6f;
+            State = FishingState.Reveal;
+        }
+        else if (Progress <= 0f)
+        {
+            ShowToast($"{fish.Name} escaped!");
+            CancelToIdle();
+        }
+    }
+
+    private void CancelToIdle()
+    {
+        State = FishingState.Idle;
+        ActiveCatch = null;
+        _bobber.Visible = false;
+        _lineNode.Visible = false;
+        if (_player != null) _player.MovementLocked = false;
+    }
+
+    private void ShowToast(string msg)
+    {
+        StatusToast = msg;
+        _toastTimer = 2.2f;
+    }
+
+    private void BuildVisuals()
+    {
+        // Water aim reticle (cyan flat ring/disc on FX layer).
+        _aimMarker = new MeshInstance3D
+        {
+            Name = "AimMarker",
+            Mesh = new TorusMesh { InnerRadius = 0.28f, OuterRadius = 0.42f, Rings = 16, RingSegments = 8 },
+            MaterialOverride = new StandardMaterial3D
+            {
+                ShadingMode = BaseMaterial3D.ShadingModeEnum.Unshaded,
+                AlbedoColor = new Color("7ce8ff"),
+                Transparency = BaseMaterial3D.TransparencyEnum.Alpha,
+            },
+            Layers = GlyphTag.FxLayer,
+            Visible = false,
+        };
+        AddChild(_aimMarker);
+
+        // High-contrast red/white bobber on FX layer.
+        _bobber = new Node3D { Name = "Bobber", Visible = false };
+        var top = new MeshInstance3D
+        {
+            Mesh = new SphereMesh { Radius = 0.16f, Height = 0.32f },
+            Position = new Vector3(0f, 0.08f, 0f),
+            MaterialOverride = new StandardMaterial3D
+            {
+                ShadingMode = BaseMaterial3D.ShadingModeEnum.Unshaded,
+                AlbedoColor = new Color("ff5544"),
+            },
+            Layers = GlyphTag.FxLayer,
+        };
+        var bot = new MeshInstance3D
+        {
+            Mesh = new SphereMesh { Radius = 0.14f, Height = 0.28f },
+            Position = new Vector3(0f, -0.05f, 0f),
+            MaterialOverride = new StandardMaterial3D
+            {
+                ShadingMode = BaseMaterial3D.ShadingModeEnum.Unshaded,
+                AlbedoColor = new Color("f4f6ff"),
+            },
+            Layers = GlyphTag.FxLayer,
+        };
+        _bobber.AddChild(top);
+        _bobber.AddChild(bot);
+        AddChild(_bobber);
+
+        // Dynamic fishing line (ImmediateMesh on FX layer).
+        _lineMesh = new ImmediateMesh();
+        _lineNode = new MeshInstance3D
+        {
+            Name = "FishingLine",
+            Mesh = _lineMesh,
+            MaterialOverride = new StandardMaterial3D
+            {
+                ShadingMode = BaseMaterial3D.ShadingModeEnum.Unshaded,
+                AlbedoColor = new Color("dce8ff"),
+            },
+            Layers = GlyphTag.FxLayer,
+            Visible = false,
+        };
+        AddChild(_lineNode);
+    }
+
+    private void UpdateLineMesh()
+    {
+        _lineMesh.ClearSurfaces();
+        _lineMesh.SurfaceBegin(Mesh.PrimitiveType.LineStrip);
+        Vector3 a = _player!.RodTipWorldPos;
+        Vector3 b = _bobberPos;
+        float sag = State is FishingState.Reeling or FishingState.Biting ? 0.05f : 0.45f;
+        const int segs = 12;
+        for (int i = 0; i <= segs; i++)
+        {
+            float t = i / (float)segs;
+            Vector3 p = a.Lerp(b, t);
+            p.Y -= Mathf.Sin(t * Mathf.Pi) * sag;
+            _lineMesh.SurfaceAddVertex(p);
+        }
+        _lineMesh.SurfaceEnd();
+    }
+}

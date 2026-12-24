@@ -17,7 +17,9 @@ public partial class IslandBuilder : Node3D
         AddChild(_lighting);
         BuildTerrain();
         AddChild(new FreeGlyphFx { Name = "FreeGlyphFx" });
-        AddChild(new IsoCamera { Name = "IsoCamera", Position = new Vector3(1, 0, 2) });
+        AddChild(new Gameplay.PlayerController { Name = "Player" });
+        AddChild(new Gameplay.FishingController { Name = "FishingController" });
+        AddChild(new IsoCamera { Name = "IsoCamera", Position = new Vector3(4.8f, 0, 7.2f) });
     }
 
     private void BuildTerrain()
