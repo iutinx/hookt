@@ -35,20 +35,26 @@ public static class IslandGeometry
         return false;
     }
 
-    public static bool IsWalkable(float x, float z) =>
-        (IsOnSand(x, z) || IsOnDock(x, z)) && !IsBlockedObstacle(x, z);
+    public static bool IsWalkable(float x, float z, float currentY = 99f) =>
+        MapQuery.Instance != null
+            ? MapQuery.Instance.IsWalkable(x, z, currentY)
+            : (IsOnSand(x, z) || IsOnDock(x, z)) && !IsBlockedObstacle(x, z);
 
     public static bool IsOverWater(float x, float z) =>
-        !IsOnSand(x, z, margin: 0f) && !IsOnDock(x, z, margin: 0f);
+        MapQuery.Instance != null
+            ? MapQuery.Instance.IsOverWater(x, z)
+            : !IsOnSand(x, z, margin: 0f) && !IsOnDock(x, z, margin: 0f);
 
     public static bool IsNearWater(float x, float z)
     {
+        if (MapQuery.Instance != null) return MapQuery.Instance.IsNearWater(x, z);
         if (IsOnDock(x, z, margin: 0f)) return true;
         return Mathf.Abs(x) >= 4.2f || Mathf.Abs(z) >= 3.2f;
     }
 
-    public static float GroundHeight(float x, float z)
+    public static float GroundHeight(float x, float z, float currentY = 99f)
     {
+        if (MapQuery.Instance != null) return MapQuery.Instance.SampleGroundHeight(x, z, currentY);
         if (IsOnDock(x, z, margin: 0f) && z > 5.8f) return 0.25f;
         if (IsOnGrass(x, z)) return 0.55f;
         if (IsOnDock(x, z, margin: 0f)) return 0.25f;

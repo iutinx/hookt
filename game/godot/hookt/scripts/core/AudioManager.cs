@@ -61,9 +61,12 @@ public partial class AudioManager : Node
         SetPlayerLinear(_waterAmb, 0.26f);
 
         float targetFire = 0.25f;
-        if (_fx != null && _player != null)
+        if (_player != null)
         {
-            float dist = _player.GlobalPosition.DistanceTo(_fx.FirePosition);
+            Vector3 firePos = MapQuery.Instance != null
+                ? MapQuery.Instance.NearestFire(_player.GlobalPosition)
+                : (_fx?.FirePosition ?? new Vector3(-3f, 0.85f, 4f));
+            float dist = _player.GlobalPosition.DistanceTo(firePos);
             targetFire = Mathf.Clamp(1f - dist / 14f, 0f, 1f);
             targetFire *= targetFire * 0.45f;
         }

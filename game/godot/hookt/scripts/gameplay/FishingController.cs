@@ -20,7 +20,9 @@ public partial class FishingController : Node3D
     public FishingState State { get; private set; } = FishingState.Idle;
     public bool CanCastNow { get; private set; }
     public float Charge { get; private set; }
-    public string ProjectedZone => Charge >= 0.6f ? "DEEP" : "SHALLOWS";
+    public string ProjectedZone =>
+        MapQuery.Instance?.GetZoneAt(_castTarget.X, _castTarget.Z)
+        ?? (Charge >= 0.6f ? "DEEP" : "SHALLOWS");
 
     // Reel minigame state (read by FishingHud)
     public float BarPos { get; private set; } = 0.35f;

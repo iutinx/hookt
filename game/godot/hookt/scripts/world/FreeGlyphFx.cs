@@ -15,8 +15,8 @@ public partial class FreeGlyphFx : Node3D
 {
     [Export] public bool RainEnabled = true;
     [Export] public float WindStrength = 1.0f;
-    [Export] public int GrassCount = 720;
-    [Export] public int SparkCount = 32;
+    [Export] public int GrassCount = 1600;
+    [Export] public int SparkCount = 44;
     [Export] public int RainCount = 160;
     [Export] public int SplashCount = 32;
     [Export] public int BurstGlyphCount = 128;
@@ -98,10 +98,14 @@ public partial class FreeGlyphFx : Node3D
         float flicker = _lighting?.CurrentFireFlicker ?? 1f;
         float day = _lighting?.DayFactor ?? 0f;
 
+        Vector3 activeFire = MapQuery.Instance != null && _player != null
+            ? MapQuery.Instance.NearestFire(_player.GlobalPosition)
+            : FirePosition;
+
         _grassMat.SetShaderParameter("wind_strength", WindStrength);
         _grassMat.SetShaderParameter("fire_flicker", flicker);
         _grassMat.SetShaderParameter("day_factor", day);
-        _grassMat.SetShaderParameter("fire_pos", FirePosition);
+        _grassMat.SetShaderParameter("fire_pos", activeFire);
         if (_player != null)
             _grassMat.SetShaderParameter("player_pos", _player.GlobalPosition);
 
@@ -149,25 +153,53 @@ public partial class FreeGlyphFx : Node3D
             new(62 / 255f, 124 / 255f, 82 / 255f),
         ];
 
-        // Grass plateau is Box("Grass", size 10x0.5x8 at (-1, 0.3, -1)) => top at y=0.55, x in [-6,4], z in [-5,3].
         // Row 6 (grass) ramp: " .,'\";vwW" -> cols 1='.', 2=',', 3='\'', 4='"', 5=';', 6='v', 7='w', 8='W'
         float[] lushCols = [5f, 6f, 7f, 8f, 4f];
         float[] softCols = [1f, 2f, 3f, 5f, 6f];
 
+        var mq = MapQuery.Instance;
+        var grassSurfaces = mq?.GrassSurfaces;
+        float totalArea = 0f;
+        if (grassSurfaces != null)
+        {
+            for (int s = 0; s < grassSurfaces.Count; s++)
+                totalArea += grassSurfaces[s].Area;
+        }
+
         for (int i = 0; i < GrassCount; i++)
         {
-            float x = 0f, z = 0f, patch = 0.5f;
+            Vector3 pos = Vector3.Zero;
+            float patch = 0.5f;
             int tries = 0;
             do
             {
-                x = -5.75f + (float)_rng.NextDouble() * 9.5f;
-                z = -4.75f + (float)_rng.NextDouble() * 7.5f;
-                patch = GrassPatchWeight(x, z);
+                if (grassSurfaces != null && grassSurfaces.Count > 0 && totalArea > 0f)
+                {
+                    float pick = (float)_rng.NextDouble() * totalArea;
+                    float acc = 0f;
+                    int chosen = 0;
+                    for (int s = 0; s < grassSurfaces.Count; s++)
+                    {
+                        acc += grassSurfaces[s].Area;
+                        if (pick <= acc) { chosen = s; break; }
+                    }
+                    pos = grassSurfaces[chosen].RandomPointOnTop(_rng, edgeInset: 0.30f);
+                    pos.Y -= 0.01f;
+                }
+                else
+                {
+                    float x = -5.75f + (float)_rng.NextDouble() * 9.5f;
+                    float z = -4.75f + (float)_rng.NextDouble() * 7.5f;
+                    pos = new Vector3(x, 0.54f, z);
+                }
+                patch = GrassPatchWeight(pos.X, pos.Z);
                 tries++;
-                // Bias placement toward lush patches while keeping gentle coverage everywhere (no bald spots).
-            } while (tries < 6 && (IsBlockedForGrass(x, z) || _rng.NextDouble() > Mathf.Lerp(0.32f, 1.0f, patch)));
+                bool blocked = mq != null ? mq.IsBlockedByObstacle(pos.X, pos.Z, pad: 0.35f) : IsBlockedForGrass(pos.X, pos.Z);
+                if (!blocked && _rng.NextDouble() <= Mathf.Lerp(0.32f, 1.0f, patch))
+                    break;
+            } while (tries < 8);
 
-            mm.SetInstanceTransform(i, new Transform3D(Basis.Identity, new Vector3(x, 0.54f, z)));
+            mm.SetInstanceTransform(i, new Transform3D(Basis.Identity, pos));
             mm.SetInstanceColor(i, greens[_rng.Next(greens.Length)]);
             float phase = (float)_rng.NextDouble();
             float scale = Mathf.Lerp(0.55f, 1.05f, patch) * (0.82f + (float)_rng.NextDouble() * 0.36f);
@@ -232,7 +264,12 @@ public partial class FreeGlyphFx : Node3D
 
     private void ResetSpark(ref Spark s, bool prewarm = false)
     {
-        s.Pos = FirePosition + new Vector3(
+        Vector3 fireOrigin = FirePosition;
+        var fires = MapQuery.Instance?.FirePositions;
+        if (fires != null && fires.Count > 0)
+            fireOrigin = fires[_rng.Next(fires.Count)];
+
+        s.Pos = fireOrigin + new Vector3(
             ((float)_rng.NextDouble() - 0.5f) * 0.65f,
             (float)_rng.NextDouble() * (prewarm ? 2.4f : 0.2f),
             ((float)_rng.NextDouble() - 0.5f) * 0.65f);
@@ -358,10 +395,10 @@ public partial class FreeGlyphFx : Node3D
         int tries = 0;
         do
         {
-            x = center.X + ((float)_rng.NextDouble() - 0.5f) * 30f;
-            z = center.Z + ((float)_rng.NextDouble() - 0.5f) * 30f;
+            x = center.X + ((float)_rng.NextDouble() - 0.5f) * 34f;
+            z = center.Z + ((float)_rng.NextDouble() - 0.5f) * 34f;
             tries++;
-        } while (tries < 8 && MathF.Abs(x) < 7.5f && MathF.Abs(z) < 6.5f); // stay over water
+        } while (tries < 10 && !IslandGeometry.IsOverWater(x, z));
 
         sp.Pos = new Vector3(x, -0.46f, z);
         sp.Life = prewarm ? (float)_rng.NextDouble() : 1.0f;

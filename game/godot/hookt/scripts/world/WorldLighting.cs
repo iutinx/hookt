@@ -24,8 +24,7 @@ public partial class WorldLighting : Node3D
 
     private Godot.Environment _env = null!;
     private DirectionalLight3D _skyLight = null!;
-    private OmniLight3D _fireLight = null!;
-    private StandardMaterial3D? _fireMat;
+    private readonly System.Collections.Generic.List<(OmniLight3D Light, StandardMaterial3D? Mat, float BaseEnergy, float BaseRange, float Phase)> _fireLights = new();
     private float _elapsed;
 
     public override void _Ready()
@@ -51,20 +50,25 @@ public partial class WorldLighting : Node3D
         };
         AddChild(_skyLight);
 
-        _fireLight = new OmniLight3D
-        {
-            Name = "FireLight",
-            LightColor = new Color("ff9b4a"),
-            LightEnergy = 3.2f,
-            OmniRange = 9.5f,
-            Position = FirePosition,
-        };
-        AddChild(_fireLight);
-
         ApplyTimeOfDay();
     }
 
-    public void BindFireMaterial(StandardMaterial3D mat) => _fireMat = mat;
+    public void RegisterPointLight(Vector3 worldPos, StandardMaterial3D? mat = null, float baseEnergy = 3.6f, float baseRange = 9.5f, string hexColor = "ff9b4a")
+    {
+        var light = new OmniLight3D
+        {
+            Name = $"WarmLight{_fireLights.Count}",
+            LightColor = new Color(hexColor),
+            LightEnergy = baseEnergy,
+            OmniRange = baseRange,
+            Position = worldPos,
+        };
+        AddChild(light);
+        _fireLights.Add((light, mat, baseEnergy, baseRange, _fireLights.Count * 1.7f));
+    }
+
+    public void BindFireMaterial(StandardMaterial3D mat)
+        => RegisterPointLight(FirePosition, mat);
 
     public override void _Process(double delta)
     {
@@ -104,13 +108,18 @@ public partial class WorldLighting : Node3D
             + 0.05f * Mathf.Sin(_elapsed * 5.3f);
         CurrentFireFlicker = fl;
 
-        // Campfire shines brightest at night and dims slightly in bright noon daylight.
+        // Campfire & lantern lights shine brightest at night and dim slightly in bright noon daylight.
         float nightWeight = 0.65f + 0.35f * Mathf.Cos(TimeOfDay * Mathf.Tau);
-        _fireLight.LightEnergy = 3.6f * fl * Mathf.Lerp(0.45f, 1.0f, nightWeight);
-        _fireLight.OmniRange = 9.0f + 1.2f * fl;
-
-        if (_fireMat != null)
-            _fireMat.EmissionEnergyMultiplier = 1.4f + 0.9f * fl;
+        float nightScale = Mathf.Lerp(0.45f, 1.0f, nightWeight);
+        for (int i = 0; i < _fireLights.Count; i++)
+        {
+            var (light, mat, baseE, baseR, phase) = _fireLights[i];
+            float localFl = 0.88f + 0.08f * Mathf.Sin(_elapsed * 15f + phase) + 0.05f * Mathf.Sin(_elapsed * 29f + phase * 1.3f);
+            light.LightEnergy = baseE * localFl * nightScale;
+            light.OmniRange = baseR + 0.8f * localFl;
+            if (mat != null)
+                mat.EmissionEnergyMultiplier = 1.4f + 0.9f * localFl;
+        }
     }
 
     private void ApplyTimeOfDay()

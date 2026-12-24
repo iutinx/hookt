@@ -27,7 +27,8 @@ public partial class PlayerController : Node3D
     public override void _Ready()
     {
         AddToGroup("player");
-        Position = new Vector3(4.8f, IslandGeometry.GroundHeight(4.8f, 7.2f), 7.2f);
+        var spawn = MapQuery.Instance?.SpawnPosition ?? new Vector3(4.8f, IslandGeometry.GroundHeight(4.8f, 7.2f), 7.2f);
+        Position = new Vector3(spawn.X, IslandGeometry.GroundHeight(spawn.X, spawn.Z), spawn.Z);
         BuildMesh();
     }
 
@@ -64,10 +65,10 @@ public partial class PlayerController : Node3D
             var step = dir * MoveSpeed * dt;
             var p = Position;
 
-            // Axis-separated slide along island and dock edges.
-            if (IslandGeometry.IsWalkable(p.X + step.X, p.Z)) p.X += step.X;
-            if (IslandGeometry.IsWalkable(p.X, p.Z + step.Z)) p.Z += step.Z;
-            p.Y = Mathf.Lerp(p.Y, IslandGeometry.GroundHeight(p.X, p.Z), Mathf.Min(1f, dt * 18f));
+            // Axis-separated slide along island, dock, bridge, and cliff edges (respecting step height).
+            if (IslandGeometry.IsWalkable(p.X + step.X, p.Z, p.Y)) p.X += step.X;
+            if (IslandGeometry.IsWalkable(p.X, p.Z + step.Z, p.Y)) p.Z += step.Z;
+            p.Y = Mathf.Lerp(p.Y, IslandGeometry.GroundHeight(p.X, p.Z, p.Y), Mathf.Min(1f, dt * 18f));
             Position = p;
 
             FacingDir = dir;
