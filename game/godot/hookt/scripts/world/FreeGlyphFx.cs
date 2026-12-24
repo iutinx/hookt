@@ -15,26 +15,46 @@ public partial class FreeGlyphFx : Node3D
 {
     [Export] public bool RainEnabled = true;
     [Export] public float WindStrength = 1.0f;
-    [Export] public int GrassCount = 1500;
+    [Export] public int GrassCount = 720;
     [Export] public int SparkCount = 32;
     [Export] public int RainCount = 160;
     [Export] public int SplashCount = 32;
+    [Export] public int BurstGlyphCount = 128;
     [Export] public Vector3 FirePosition = new(-3f, 0.85f, 4f);
 
     private WorldLighting? _lighting;
     private IsoCamera? _iso;
     private Node3D? _player;
     private ShaderMaterial _grassMat = null!;
-    private MultiMesh _sparkMm = null!, _rainMm = null!, _splashMm = null!;
+    private MultiMesh _grassMm = null!;
+    private MultiMesh _sparkMm = null!, _rainMm = null!, _splashMm = null!, _burstMm = null!;
     private MultiMeshInstance3D _rainNode = null!, _splashNode = null!;
+
+    public float GrassDensity { get; private set; } = 1.0f;
+
+    public void SetGrassDensity(float density)
+    {
+        GrassDensity = Mathf.Clamp(density, 0f, 1f);
+        if (_grassMm != null)
+            _grassMm.VisibleInstanceCount = Mathf.RoundToInt(GrassCount * GrassDensity);
+    }
 
     private struct Spark { public Vector3 Pos, Vel; public float Life, Rate; }
     private struct Drop { public Vector3 Pos; public float Speed, Len; }
     private struct Splash { public Vector3 Pos; public float Life, Rate; }
+    private struct BurstGlyph
+    {
+        public Vector3 Pos, Vel;
+        public float Life, Rate, Scale;
+        public float Col, Row, Billboard;
+        public bool Active;
+    }
 
     private Spark[] _sparks = [];
     private Drop[] _drops = [];
     private Splash[] _splashes = [];
+    private BurstGlyph[] _bursts = [];
+    private int _burstCursor;
     private readonly Random _rng = new(42);
     private float _time;
     private float _weatherTimer = 45f;
@@ -48,6 +68,7 @@ public partial class FreeGlyphFx : Node3D
         BuildSparks();
         BuildRain();
         BuildSplashes();
+        BuildBurstGlyphs();
     }
 
     public override void _UnhandledKeyInput(InputEvent e)
@@ -85,6 +106,7 @@ public partial class FreeGlyphFx : Node3D
             _grassMat.SetShaderParameter("player_pos", _player.GlobalPosition);
 
         UpdateSparks(dt);
+        UpdateBurstGlyphs(dt);
         if (!_weatherLocked && GameSession.Instance != null)
         {
             _weatherTimer -= dt;
@@ -108,7 +130,8 @@ public partial class FreeGlyphFx : Node3D
     private void BuildGrass()
     {
         _grassMat = new ShaderMaterial { Shader = GD.Load<Shader>("res://render/shaders/grass_blade.gdshader") };
-        var quad = new QuadMesh { Size = new Vector2(0.055f, 1.0f), Material = _grassMat };
+        _grassMat.SetShaderParameter("atlas", GD.Load<Texture2D>("res://render/glyph_atlas.png"));
+        var quad = new QuadMesh { Size = new Vector2(0.32f, 0.54f), Material = _grassMat };
         var mm = new MultiMesh
         {
             TransformFormat = MultiMesh.TransformFormatEnum.Transform3D,
@@ -120,29 +143,43 @@ public partial class FreeGlyphFx : Node3D
 
         Color[] greens =
         [
-            new(38 / 255f, 118 / 255f, 78 / 255f),
-            new(32 / 255f, 140 / 255f, 88 / 255f),
-            new(64 / 255f, 128 / 255f, 68 / 255f),
+            new(52 / 255f, 138 / 255f, 88 / 255f),
+            new(44 / 255f, 154 / 255f, 96 / 255f),
+            new(78 / 255f, 142 / 255f, 76 / 255f),
+            new(62 / 255f, 124 / 255f, 82 / 255f),
         ];
 
         // Grass plateau is Box("Grass", size 10x0.5x8 at (-1, 0.3, -1)) => top at y=0.55, x in [-6,4], z in [-5,3].
+        // Row 6 (grass) ramp: " .,'\";vwW" -> cols 1='.', 2=',', 3='\'', 4='"', 5=';', 6='v', 7='w', 8='W'
+        float[] lushCols = [5f, 6f, 7f, 8f, 4f];
+        float[] softCols = [1f, 2f, 3f, 5f, 6f];
+
         for (int i = 0; i < GrassCount; i++)
         {
-            float x, z;
+            float x = 0f, z = 0f, patch = 0.5f;
             int tries = 0;
             do
             {
                 x = -5.75f + (float)_rng.NextDouble() * 9.5f;
                 z = -4.75f + (float)_rng.NextDouble() * 7.5f;
+                patch = GrassPatchWeight(x, z);
                 tries++;
-            } while (tries < 6 && IsBlockedForGrass(x, z));
+                // Bias placement toward lush patches while keeping gentle coverage everywhere (no bald spots).
+            } while (tries < 6 && (IsBlockedForGrass(x, z) || _rng.NextDouble() > Mathf.Lerp(0.32f, 1.0f, patch)));
 
             mm.SetInstanceTransform(i, new Transform3D(Basis.Identity, new Vector3(x, 0.54f, z)));
             mm.SetInstanceColor(i, greens[_rng.Next(greens.Length)]);
             float phase = (float)_rng.NextDouble();
-            float len = 0.28f + (float)_rng.NextDouble() * 0.42f;
-            mm.SetInstanceCustomData(i, new Color(phase, len, 0f, 0f));
+            float scale = Mathf.Lerp(0.55f, 1.05f, patch) * (0.82f + (float)_rng.NextDouble() * 0.36f);
+            float col = patch > 0.45f
+                ? lushCols[_rng.Next(lushCols.Length)]
+                : softCols[_rng.Next(softCols.Length)];
+            float alpha = Mathf.Lerp(0.36f, 0.92f, patch) * (0.85f + (float)_rng.NextDouble() * 0.15f);
+            mm.SetInstanceCustomData(i, new Color(phase, scale, col, alpha));
         }
+
+        _grassMm = mm;
+        _grassMm.VisibleInstanceCount = Mathf.RoundToInt(GrassCount * GrassDensity);
 
         AddChild(new MultiMeshInstance3D
         {
@@ -151,6 +188,14 @@ public partial class FreeGlyphFx : Node3D
             Layers = GlyphTag.FxLayer,
             CastShadow = GeometryInstance3D.ShadowCastingSetting.Off,
         });
+    }
+
+    private static float GrassPatchWeight(float x, float z)
+    {
+        // Smooth two-octave organic patchiness (0..1) so grass breathes in soft clusters without bald holes.
+        float w1 = Mathf.Sin(x * 0.72f + Mathf.Cos(z * 0.58f) * 1.4f) * Mathf.Cos(z * 0.68f - Mathf.Sin(x * 0.45f));
+        float w2 = Mathf.Sin(x * 1.45f - z * 1.15f + 1.3f) * 0.35f;
+        return Mathf.Clamp(0.54f + w1 * 0.38f + w2 * 0.22f, 0.08f, 1.0f);
     }
 
     private static bool IsBlockedForGrass(float x, float z)
@@ -340,6 +385,144 @@ public partial class FreeGlyphFx : Node3D
             _splashMm.SetInstanceTransform(i, new Transform3D(flat.Scaled(Vector3.One * expand), sp.Pos));
             _splashMm.SetInstanceColor(i, new Color(0.62f, 0.80f, 0.96f, sp.Life * 0.55f));
             _splashMm.SetInstanceCustomData(i, new Color(col, row, 0f, 0f));
+        }
+    }
+
+    /// <summary>
+    /// Emits an ASCII water splash burst (arcing droplets + expanding water-surface ripple glyphs)
+    /// at the given world position. Used for bobber landing, nibbles, bites, and reeling.
+    /// </summary>
+    public void SpawnWaterSplash(Vector3 worldPos, float intensity = 1.0f)
+    {
+        float waterY = IslandGeometry.WaterY + 0.06f;
+        int drops = Mathf.Clamp(Mathf.RoundToInt(14 * intensity), 8, 24);
+        // Bold foam & water droplets: '*' (7,4), '#' (7,5), 'o' (2,11), '~' (3,4), '≈' (3,5), '^' (7,3)
+        (float col, float row)[] dropGlyphs = [(4f, 7f), (5f, 7f), (11f, 2f), (4f, 3f), (5f, 3f), (3f, 7f)];
+
+        for (int i = 0; i < drops; i++)
+        {
+            float angle = (float)(_rng.NextDouble() * Math.PI * 2.0);
+            float spread = Mathf.Lerp(0.85f, 1.45f, intensity * 0.65f);
+            float speed = (1.35f + (float)_rng.NextDouble() * 2.15f) * spread;
+            float up = (3.6f + (float)_rng.NextDouble() * 3.1f) * spread;
+            var g = dropGlyphs[_rng.Next(dropGlyphs.Length)];
+
+            ref var b = ref _bursts[_burstCursor];
+            _burstCursor = (_burstCursor + 1) % _bursts.Length;
+            b.Active = true;
+            b.Pos = new Vector3(
+                worldPos.X + Mathf.Cos(angle) * 0.2f,
+                waterY,
+                worldPos.Z + Mathf.Sin(angle) * 0.2f);
+            b.Vel = new Vector3(Mathf.Cos(angle) * speed, up, Mathf.Sin(angle) * speed);
+            b.Life = 1.0f;
+            b.Rate = 1.05f + (float)_rng.NextDouble() * 0.55f;
+            b.Scale = (0.95f + (float)_rng.NextDouble() * 0.60f) * Mathf.Lerp(0.85f, 1.25f, intensity * 0.55f);
+            b.Col = g.col;
+            b.Row = g.row;
+            b.Billboard = 1f;
+        }
+
+        // Bold expanding ASCII ripple ring around the splash point on the water plane.
+        int ripples = Mathf.Clamp(Mathf.RoundToInt(8 * intensity), 6, 12);
+        for (int i = 0; i < ripples; i++)
+        {
+            float angle = (i / (float)ripples) * Mathf.Tau + (float)_rng.NextDouble() * 0.35f;
+            float speed = (1.6f + (float)_rng.NextDouble() * 0.9f) * Mathf.Lerp(0.85f, 1.35f, intensity * 0.6f);
+
+            ref var b = ref _bursts[_burstCursor];
+            _burstCursor = (_burstCursor + 1) % _bursts.Length;
+            b.Active = true;
+            b.Pos = new Vector3(worldPos.X + Mathf.Cos(angle) * 0.35f, waterY, worldPos.Z + Mathf.Sin(angle) * 0.35f);
+            b.Vel = new Vector3(Mathf.Cos(angle) * speed, 0f, Mathf.Sin(angle) * speed);
+            b.Life = 1.0f;
+            b.Rate = 0.95f + (float)_rng.NextDouble() * 0.30f;
+            b.Scale = (1.25f + (float)_rng.NextDouble() * 0.55f) * Mathf.Lerp(0.9f, 1.25f, intensity * 0.5f);
+            b.Col = i % 2 == 0 ? 5f : 4f; // '≈' and '~'
+            b.Row = 3f;
+            b.Billboard = 0f;
+        }
+    }
+
+    private void BuildBurstGlyphs()
+    {
+        var mat = MakeFxGlyphMaterial();
+        _burstMm = new MultiMesh
+        {
+            TransformFormat = MultiMesh.TransformFormatEnum.Transform3D,
+            UseColors = true,
+            UseCustomData = true,
+            Mesh = new QuadMesh { Size = new Vector2(0.58f, 0.86f), Material = mat },
+            InstanceCount = BurstGlyphCount,
+        };
+        _bursts = new BurstGlyph[BurstGlyphCount];
+        var hidden = new Transform3D(Basis.FromScale(Vector3.Zero), Vector3.Zero);
+        for (int i = 0; i < BurstGlyphCount; i++)
+        {
+            _burstMm.SetInstanceTransform(i, hidden);
+            _burstMm.SetInstanceColor(i, new Color(1f, 1f, 1f, 0f));
+        }
+
+        AddChild(new MultiMeshInstance3D
+        {
+            Name = "WaterSplashBursts",
+            Multimesh = _burstMm,
+            Layers = GlyphTag.FxLayer,
+            CastShadow = GeometryInstance3D.ShadowCastingSetting.Off,
+        });
+    }
+
+    private void UpdateBurstGlyphs(float dt)
+    {
+        var flat = Basis.FromEuler(new Vector3(-Mathf.Pi * 0.5f, Mathf.DegToRad(45f), 0f));
+        var hidden = new Transform3D(Basis.FromScale(Vector3.Zero), Vector3.Zero);
+        float waterY = IslandGeometry.WaterY + 0.03f;
+
+        for (int i = 0; i < BurstGlyphCount; i++)
+        {
+            ref var b = ref _bursts[i];
+            if (!b.Active) continue;
+
+            b.Life -= dt * b.Rate;
+            if (b.Life <= 0f)
+            {
+                b.Active = false;
+                _burstMm.SetInstanceTransform(i, hidden);
+                _burstMm.SetInstanceColor(i, new Color(1f, 1f, 1f, 0f));
+                continue;
+            }
+
+            if (b.Billboard > 0.5f)
+            {
+                b.Vel.Y -= 11.0f * dt; // punchy gravity arc back toward the water
+                b.Pos += b.Vel * dt;
+                if (b.Pos.Y < waterY)
+                {
+                    b.Pos.Y = waterY;
+                    b.Vel *= 0.2f;
+                }
+                float s = b.Scale * (0.65f + 0.55f * b.Life);
+                _burstMm.SetInstanceTransform(i, new Transform3D(Basis.FromScale(Vector3.One * s), b.Pos));
+                // Bright foam white-cyan at peak -> softer water blue as it fades.
+                var col = new Color(
+                    Mathf.Lerp(0.62f, 0.98f, b.Life),
+                    Mathf.Lerp(0.84f, 1.00f, b.Life),
+                    1.0f,
+                    Mathf.Min(1f, b.Life * 1.45f));
+                _burstMm.SetInstanceColor(i, col);
+                float glyphCol = b.Life > 0.30f ? b.Col : 1f; // settle to '.' as droplet fades
+                float glyphRow = b.Life > 0.30f ? b.Row : 3f;
+                _burstMm.SetInstanceCustomData(i, new Color(glyphCol, glyphRow, 1f, 0f));
+            }
+            else
+            {
+                b.Pos += b.Vel * (dt * (0.40f + 0.60f * b.Life));
+                float s = b.Scale * (0.85f + (1f - b.Life) * 1.15f);
+                _burstMm.SetInstanceTransform(i, new Transform3D(flat.Scaled(Vector3.One * s), b.Pos));
+                _burstMm.SetInstanceColor(i, new Color(0.75f, 0.92f, 1.0f, b.Life * 0.88f));
+                float glyphCol = b.Life > 0.40f ? b.Col : 4f;
+                _burstMm.SetInstanceCustomData(i, new Color(glyphCol, 3f, 0f, 0f));
+            }
         }
     }
 

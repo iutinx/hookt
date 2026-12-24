@@ -14,8 +14,13 @@ namespace Hookt.UI;
 public partial class FishingHud : Control
 {
     private FishingController? _fishing;
+    private Render.AsciiView? _view;
+    private float _uiTime;
+    private float _revealAnim;
+    private FishingState _lastState = FishingState.Idle;
 
     private Label _topLeft = null!;
+    private Label _perfLabel = null!;
     private Label _prompt = null!;
     private Label _toast = null!;
     private Control _chargePanel = null!;
@@ -41,6 +46,7 @@ public partial class FishingHud : Control
         MouseFilter = MouseFilterEnum.Ignore;
 
         BuildTopLeft();
+        BuildPerfLabel();
         BuildBottomPrompts();
         BuildChargeBar();
         BuildReelMinigame();
@@ -49,11 +55,15 @@ public partial class FishingHud : Control
 
     public override void _Process(double delta)
     {
+        float dt = (float)delta;
+        _uiTime += dt;
         _fishing ??= GetTree().GetFirstNodeInGroup("fishing_controller") as FishingController;
+        _view ??= GetTree().GetFirstNodeInGroup("ascii_view") as Render.AsciiView;
         if (_fishing == null || GameSession.Instance == null) return;
 
         UpdateTopLeft();
-        UpdateStatePanels();
+        UpdatePerfOverlay();
+        UpdateStatePanels(dt);
     }
 
     private void UpdateTopLeft()
@@ -70,9 +80,23 @@ public partial class FishingHud : Control
             $" WASD move · Hold LMB cast/reel · I bag · B shop · J bestiary";
     }
 
-    private void UpdateStatePanels()
+    private void UpdatePerfOverlay()
+    {
+        bool show = _view?.ShowPerfOverlay ?? false;
+        _perfLabel.Visible = show;
+        if (!show) return;
+        double fps = Engine.GetFramesPerSecond();
+        double ms = fps > 0.1 ? 1000.0 / fps : 0.0;
+        var cells = _view!.ViewCells;
+        _perfLabel.Text = $"{fps:F0} fps ({ms:F1} ms) · {cells.X}x{cells.Y} cells";
+    }
+
+    private void UpdateStatePanels(float dt)
     {
         var st = _fishing!.State;
+        if (st == FishingState.Reveal && _lastState != FishingState.Reveal)
+            _revealAnim = 0f;
+        _lastState = st;
 
         _toast.Visible = !string.IsNullOrEmpty(_fishing.StatusToast);
         _toast.Text = _fishing.StatusToast;
@@ -99,7 +123,8 @@ public partial class FishingHud : Control
         {
             _prompt.Visible = true;
             _prompt.Text = "!!!  BITE — CLICK TO HOOK  !!!";
-            _prompt.Modulate = new Color("ffd166");
+            float flash = 0.5f + 0.5f * Mathf.Sin(_uiTime * 18f);
+            _prompt.Modulate = new Color("ffd166").Lerp(new Color("fff4cc"), flash);
         }
         else
         {
@@ -124,10 +149,19 @@ public partial class FishingHud : Control
             _reelFish.Position = new Vector2(fishX, 2f);
             _reelProgress.Size = new Vector2(ReelBarPixelWidth * _fishing.Progress, 8f);
             _reelProgress.Color = _fishing.IsOverlapping ? new Color("7cf59b") : new Color("f08a5d");
-            _reelHeader.Text = "HOLD LEFT CLICK TO KEEP FISH INSIDE ZONE";
+            _reelHeader.Text = _fishing.IsOverlapping
+                ? "HOLD LEFT CLICK — REELING IN!"
+                : "HOLD LEFT CLICK TO KEEP FISH INSIDE ZONE";
         }
         else if (st == FishingState.Reveal && _fishing.ActiveCatch is { } c)
         {
+            _revealAnim = Mathf.Min(1f, _revealAnim + dt * 5.5f);
+            float ease = 1f - Mathf.Pow(1f - _revealAnim, 3f);
+            _revealCard.Modulate = new Color(1f, 1f, 1f, ease);
+            float slide = (1f - ease) * 18f;
+            _revealCard.OffsetTop = -152 + slide;
+            _revealCard.OffsetBottom = -30 + slide;
+
             string mutPrefix = c.Mutation is not null ? $"{c.Mutation.Name} " : "";
             string badges = (_fishing.LastIsNewSpecies ? " [NEW!]" : "") + (_fishing.LastIsNewRecord && !_fishing.LastIsNewSpecies ? " [RECORD!]" : "");
             _revealArt.Text = c.Fish.Glyph.Char;
@@ -155,6 +189,14 @@ public partial class FishingHud : Control
         _topLeft = MakeLabel(13, new Color("c9d6eb"));
         panel.AddChild(_topLeft);
         AddChild(panel);
+    }
+
+    private void BuildPerfLabel()
+    {
+        _perfLabel = MakeLabel(12, new Color("8ea4c8", 0.85f));
+        _perfLabel.Position = new Vector2(16, 86);
+        _perfLabel.Visible = false;
+        AddChild(_perfLabel);
     }
 
     private void BuildBottomPrompts()

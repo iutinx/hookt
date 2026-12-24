@@ -22,6 +22,8 @@ uniform float gains[16];
 uniform float min_opacity[16];
 uniform int ramp_len[16];
 uniform float color_boost = 1.5;
+uniform float outline_strength = 0.6;
+uniform float highlight_boost = 0.38;
 uniform vec3 bg_color : source_color = vec3(0.02, 0.03, 0.07);
 uniform int debug_view = 0; // 0 glyphs, 1 material ids, 2 raw scene
 
@@ -31,6 +33,15 @@ vec3 scene_at(sampler2D tex, vec2 cell, vec2 off) {
 
 float srgb_to_linear(float v) {
 	return v <= 0.04045 ? v / 12.92 : pow((v + 0.055) / 1.055, 2.4);
+}
+
+vec3 sample_id(vec2 cell) {
+	vec3 raw = texture(id_tex, (cell + 0.5) / total_cells).rgb;
+	return vec3(srgb_to_linear(raw.r), srgb_to_linear(raw.g), srgb_to_linear(raw.b));
+}
+
+int decode_mat(float r) {
+	return clamp(int(round(r * 15.0)), 0, 15);
 }
 
 vec3 id_color(int id) {
@@ -51,12 +62,49 @@ void fragment() {
 	vec3 c = (scene_at(TEXTURE, cell, vec2(0.25, 0.25)) + scene_at(TEXTURE, cell, vec2(0.75, 0.25))
 			+ scene_at(TEXTURE, cell, vec2(0.25, 0.75)) + scene_at(TEXTURE, cell, vec2(0.75, 0.75))) * 0.25;
 
-	float idv = texture(id_tex, (cell + 0.5) / total_cells).r;
-	int mat = clamp(int(round(srgb_to_linear(idv) * 15.0)), 0, 15);
+	vec3 idc = sample_id(cell);
+	int mat = decode_mat(idc.r);
+	float depth = idc.g;
+	float up_n = idc.b;
+
+	// 4-neighbor edge detection for depth silhouettes, dock/ledge creases, and player halo.
+	vec3 id_l = sample_id(cell + vec2(-1.0, 0.0));
+	vec3 id_r = sample_id(cell + vec2( 1.0, 0.0));
+	vec3 id_u = sample_id(cell + vec2( 0.0, -1.0));
+	vec3 id_d = sample_id(cell + vec2( 0.0,  1.0));
+
+	int ml = decode_mat(id_l.r);
+	int mr = decode_mat(id_r.r);
+	int mu = decode_mat(id_u.r);
+	int md = decode_mat(id_d.r);
+
+	// Foreground depth drop-off (this cell is noticeably closer to camera than a neighbor).
+	float max_drop = max(max(id_l.g - depth, id_r.g - depth), max(id_u.g - depth, id_d.g - depth));
+	// Background side of a drop-off (a neighbor is noticeably closer than this cell).
+	float max_behind = max(max(depth - id_l.g, depth - id_r.g), max(depth - id_u.g, depth - id_d.g));
+	float depth_edge = smoothstep(0.018, 0.045, max_drop);
+	float behind_shadow = smoothstep(0.022, 0.055, max_behind);
+
+	// Normal crease (e.g., flat top of dock/cliff meeting vertical side face) on non-water surfaces.
+	float max_up_diff = max(max(abs(up_n - id_l.b), abs(up_n - id_r.b)), max(abs(up_n - id_u.b), abs(up_n - id_d.b)));
+	float crease_edge = (mat != 0 && mat != 3 && mat != 2) ? smoothstep(0.18, 0.42, max_up_diff) * 0.65 : 0.0;
+
+	// Solid-to-water boundary highlight (dock edges, shoreline rocks, piers).
+	bool adj_water = (ml == 3 || mr == 3 || mu == 3 || md == 3);
+	float shore_edge = (mat == 5 || mat == 1) && adj_water ? 0.75 : 0.0;
+
+	// Character (mat 8) silhouette contrast: lift player glyphs + subtle dark halo on adjacent cells.
+	bool is_char = (mat == 8);
+	bool adj_char = !is_char && (ml == 8 || mr == 8 || mu == 8 || md == 8);
+
+	float edge = clamp(max(depth_edge, max(crease_edge, shore_edge)), 0.0, 1.0);
 
 	float lum = dot(c, vec3(0.299, 0.587, 0.114));
 	float h = hash(cell + cell_origin);
 	float b = clamp(lum * gains[mat] * (1.0 + jitter[mat] * (h - 0.5) * 2.0), 0.0, 1.0);
+	if (is_char) {
+		b = clamp(b + highlight_boost * 0.35, 0.0, 1.0);
+	}
 	int len = max(ramp_len[mat], 2);
 	float fidx = b * float(len - 1);
 	// Subtle leaf rustle for foliage (mat 2), matching the prototype.
@@ -71,6 +119,23 @@ void fragment() {
 
 	vec3 tint = c * color_boost / max(lum, 0.08) * b;
 	float opacity = min_opacity[mat] + (1.0 - min_opacity[mat]) * b;
+
+	if (outline_strength > 0.001) {
+		if (mat != 0 && mat != 3) {
+			tint *= 1.0 + edge * outline_strength * 0.55;
+			opacity = mix(opacity, 1.0, edge * outline_strength * 0.40);
+		}
+		if (behind_shadow > 0.01 && !is_char) {
+			tint *= 1.0 - behind_shadow * outline_strength * 0.35;
+		}
+		if (is_char) {
+			tint *= 1.0 + highlight_boost * 0.45;
+			opacity = max(opacity, 0.92);
+		} else if (adj_char) {
+			tint *= 1.0 - outline_strength * 0.55;
+		}
+	}
+
 	vec3 col = mix(bg_color, tint, cov * opacity);
 
 	if (debug_view == 1) {

@@ -38,13 +38,18 @@ public partial class FishingController : Node3D
 
     private PlayerController? _player;
     private AsciiView? _view;
+    private IsoCamera? _iso;
+    private FreeGlyphFx? _fx;
     private UI.MenuOverlay? _menu;
 
     // 3D FX visuals on GlyphTag.FxLayer
     private MeshInstance3D _aimMarker = null!;
+    private StandardMaterial3D _aimMat = null!;
     private Node3D _bobber = null!;
     private ImmediateMesh _lineMesh = null!;
     private MeshInstance3D _lineNode = null!;
+    private StandardMaterial3D _lineMat = null!;
+    private float _reelRippleCooldown;
 
     // Cast / bite internals
     private Vector3 _castStart, _castTarget, _bobberPos;
@@ -79,6 +84,8 @@ public partial class FishingController : Node3D
 
         _player ??= GetTree().GetFirstNodeInGroup("player") as PlayerController;
         _view ??= GetTree().GetFirstNodeInGroup("ascii_view") as AsciiView;
+        _iso ??= GetTree().GetFirstNodeInGroup("iso_camera") as IsoCamera;
+        _fx ??= GetTree().GetFirstNodeInGroup("free_glyph_fx") as FreeGlyphFx;
         _menu ??= GetTree().GetFirstNodeInGroup("menu_overlay") as UI.MenuOverlay;
         if (_player == null || _view == null) return;
 
@@ -201,6 +208,11 @@ public partial class FishingController : Node3D
             _castTarget = clamped;
             _aimMarker.Visible = true;
             _aimMarker.GlobalPosition = new Vector3(clamped.X, IslandGeometry.WaterY + 0.06f, clamped.Z);
+            float pulse = 1.0f + Mathf.Sin(_bobPhase * 5.0f) * 0.08f;
+            _aimMarker.Scale = new Vector3(pulse, 1f, pulse);
+            _aimMat.AlbedoColor = State == FishingState.Charging
+                ? (Charge >= 0.6f ? new Color("7ce8ff", 0.95f) : new Color("8be0a4", 0.90f))
+                : new Color("7ce8ff", 0.68f);
             if (State == FishingState.Charging)
                 _player.FacePoint(clamped);
         }
@@ -235,12 +247,14 @@ public partial class FishingController : Node3D
     {
         _castElapsed += dt;
         float t = Mathf.Clamp(_castElapsed / _castDuration, 0f, 1f);
-        Vector3 p = _castStart.Lerp(_castTarget, t);
+        float ease = 1f - Mathf.Pow(1f - t, 1.35f);
+        Vector3 p = _castStart.Lerp(_castTarget, ease);
         p.Y += Mathf.Sin(t * Mathf.Pi) * Mathf.Lerp(1.6f, 3.6f, _normalizedCastDist);
         _bobberPos = p;
 
         if (t >= 1f)
         {
+            _fx?.SpawnWaterSplash(_castTarget, intensity: 1.0f);
             double biteSpeed = Math.Max(0.25, GameSession.Instance.ComputeStat(Stat.BiteSpeed));
             _waitTimer = (float)((1.8 + _rng.NextDouble() * 2.8) / biteSpeed);
             _nextNibble = _waitTimer * 0.45f;
@@ -255,7 +269,8 @@ public partial class FishingController : Node3D
 
         if (_waitTimer <= _nextNibble && _nextNibble > 0.4f)
         {
-            bob -= 0.14f;
+            bob -= 0.16f;
+            _fx?.SpawnWaterSplash(_castTarget, intensity: 0.65f);
             _nextNibble = -1f;
         }
         _bobberPos = new Vector3(_castTarget.X, IslandGeometry.WaterY + 0.08f + bob, _castTarget.Z);
@@ -264,6 +279,8 @@ public partial class FishingController : Node3D
         {
             ActiveCatch = GameSession.Instance.RollCatch(_normalizedCastDist);
             _biteWindow = 1.45f;
+            _fx?.SpawnWaterSplash(_castTarget, intensity: 1.35f);
+            _iso?.AddShake(0.18f, 0.24f);
             State = FishingState.Biting;
         }
     }
@@ -295,6 +312,9 @@ public partial class FishingController : Node3D
         _fishVel = 0f;
         _fishRetargetTimer = 0.2f;
         Progress = 0.28f;
+        _reelRippleCooldown = 0.1f;
+        _iso?.AddShake(0.12f, 0.15f);
+        _fx?.SpawnWaterSplash(_castTarget, intensity: 1.15f);
         State = FishingState.Reeling;
     }
 
@@ -360,16 +380,26 @@ public partial class FishingController : Node3D
         tugPos.Y = IslandGeometry.WaterY + 0.04f + Mathf.Sin(_bobPhase * 26f) * 0.08f;
         _bobberPos = tugPos;
 
+        _reelRippleCooldown -= dt;
+        if (_reelRippleCooldown <= 0f)
+        {
+            _fx?.SpawnWaterSplash(tugPos, intensity: 0.7f);
+            _reelRippleCooldown = 0.34f;
+        }
+
         if (Progress >= 1f)
         {
             var (_, isNew, isRec) = GameSession.Instance.RecordCatch(ActiveCatch);
             LastIsNewSpecies = isNew;
             LastIsNewRecord = isRec;
             _revealTimer = 3.6f;
+            _iso?.AddShake(0.22f, 0.28f);
+            _fx?.SpawnWaterSplash(tugPos, intensity: 1.5f);
             State = FishingState.Reveal;
         }
         else if (Progress <= 0f)
         {
+            _iso?.AddShake(0.15f, 0.20f);
             ShowToast($"{fish.Name} escaped!");
             CancelToIdle();
         }
@@ -393,16 +423,17 @@ public partial class FishingController : Node3D
     private void BuildVisuals()
     {
         // Water aim reticle (cyan flat ring/disc on FX layer).
+        _aimMat = new StandardMaterial3D
+        {
+            ShadingMode = BaseMaterial3D.ShadingModeEnum.Unshaded,
+            AlbedoColor = new Color("7ce8ff", 0.7f),
+            Transparency = BaseMaterial3D.TransparencyEnum.Alpha,
+        };
         _aimMarker = new MeshInstance3D
         {
             Name = "AimMarker",
             Mesh = new TorusMesh { InnerRadius = 0.28f, OuterRadius = 0.42f, Rings = 16, RingSegments = 8 },
-            MaterialOverride = new StandardMaterial3D
-            {
-                ShadingMode = BaseMaterial3D.ShadingModeEnum.Unshaded,
-                AlbedoColor = new Color("7ce8ff"),
-                Transparency = BaseMaterial3D.TransparencyEnum.Alpha,
-            },
+            MaterialOverride = _aimMat,
             Layers = GlyphTag.FxLayer,
             Visible = false,
         };
@@ -438,15 +469,16 @@ public partial class FishingController : Node3D
 
         // Dynamic fishing line (ImmediateMesh on FX layer).
         _lineMesh = new ImmediateMesh();
+        _lineMat = new StandardMaterial3D
+        {
+            ShadingMode = BaseMaterial3D.ShadingModeEnum.Unshaded,
+            AlbedoColor = new Color("dce8ff"),
+        };
         _lineNode = new MeshInstance3D
         {
             Name = "FishingLine",
             Mesh = _lineMesh,
-            MaterialOverride = new StandardMaterial3D
-            {
-                ShadingMode = BaseMaterial3D.ShadingModeEnum.Unshaded,
-                AlbedoColor = new Color("dce8ff"),
-            },
+            MaterialOverride = _lineMat,
             Layers = GlyphTag.FxLayer,
             Visible = false,
         };
@@ -459,13 +491,30 @@ public partial class FishingController : Node3D
         _lineMesh.SurfaceBegin(Mesh.PrimitiveType.LineStrip);
         Vector3 a = _player!.RodTipWorldPos;
         Vector3 b = _bobberPos;
-        float sag = State is FishingState.Reeling or FishingState.Biting ? 0.05f : 0.45f;
+        bool tense = State is FishingState.Reeling or FishingState.Biting;
+        float sag = tense ? 0.04f : 0.45f;
+        float vib = State == FishingState.Reeling ? (IsOverlapping ? 0.025f : 0.06f) : 0f;
+
+        if (State == FishingState.Reeling)
+            _lineMat.AlbedoColor = IsOverlapping ? new Color("9ff7ff") : new Color("ff9e64");
+        else if (State == FishingState.Biting)
+            _lineMat.AlbedoColor = new Color("ffd166");
+        else
+            _lineMat.AlbedoColor = new Color("dce8ff");
+
         const int segs = 12;
         for (int i = 0; i <= segs; i++)
         {
             float t = i / (float)segs;
             Vector3 p = a.Lerp(b, t);
-            p.Y -= Mathf.Sin(t * Mathf.Pi) * sag;
+            float arch = Mathf.Sin(t * Mathf.Pi);
+            p.Y -= arch * sag;
+            if (vib > 0f && i > 0 && i < segs)
+            {
+                float jitter = Mathf.Sin(_bobPhase * 52f + i * 1.9f) * vib * arch;
+                p.X += jitter;
+                p.Z -= jitter;
+            }
             _lineMesh.SurfaceAddVertex(p);
         }
         _lineMesh.SurfaceEnd();

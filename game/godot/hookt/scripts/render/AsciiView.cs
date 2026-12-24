@@ -24,10 +24,54 @@ public partial class AsciiView : Control
     private SubViewport _colorVp = null!, _idVp = null!, _fxVp = null!;
     private Camera3D _colorCam = null!, _idCam = null!, _fxCam = null!;
     private ShaderMaterial _material = null!;
+    private ShaderMaterial _postMaterial = null!;
     private IsoCamera? _iso;
     private World.WorldLighting? _lighting;
     private Vector2I _viewCells, _totalCells;
     private int _debugView;
+    private float _outlineStrength = 0.6f;
+    private float _bloomStrength = 0.45f;
+    private float _vignetteStrength = 0.55f;
+
+    public Vector2I ViewCells => _viewCells;
+    public bool ShowPerfOverlay { get; set; }
+
+    public float OutlineStrength
+    {
+        get => _outlineStrength;
+        set
+        {
+            _outlineStrength = Mathf.Clamp(value, 0f, 1.2f);
+            _material?.SetShaderParameter("outline_strength", _outlineStrength);
+        }
+    }
+
+    public float BloomStrength
+    {
+        get => _bloomStrength;
+        set
+        {
+            _bloomStrength = Mathf.Clamp(value, 0f, 1.0f);
+            _postMaterial?.SetShaderParameter("bloom_strength", _bloomStrength);
+        }
+    }
+
+    public float VignetteStrength
+    {
+        get => _vignetteStrength;
+        set
+        {
+            _vignetteStrength = Mathf.Clamp(value, 0f, 1.0f);
+            _postMaterial?.SetShaderParameter("vignette_strength", _vignetteStrength);
+        }
+    }
+
+    public void SetCellWidth(int width)
+    {
+        CellWidth = Mathf.Clamp(width, 4, 20);
+        CellHeight = CellWidth * 2;
+        if (_colorVp != null) UpdateGrid();
+    }
 
     public override void _Ready()
     {
@@ -98,10 +142,14 @@ public partial class AsciiView : Control
         AddChild(fxDisplay);
 
         // Post-processing pass: soft bloom around bright glyphs/sparks + radial vignette.
+        _postMaterial = new ShaderMaterial { Shader = GD.Load<Shader>("res://render/shaders/post_process.gdshader") };
+        _postMaterial.SetShaderParameter("bloom_strength", _bloomStrength);
+        _postMaterial.SetShaderParameter("vignette_strength", _vignetteStrength);
+        _material.SetShaderParameter("outline_strength", _outlineStrength);
         var post = new ColorRect
         {
             Name = "PostProcess",
-            Material = new ShaderMaterial { Shader = GD.Load<Shader>("res://render/shaders/post_process.gdshader") },
+            Material = _postMaterial,
             MouseFilter = MouseFilterEnum.Ignore,
         };
         post.SetAnchorsPreset(LayoutPreset.FullRect);
@@ -156,6 +204,9 @@ public partial class AsciiView : Control
                 _debugView = (_debugView + 1) % 3;
                 _material.SetShaderParameter("debug_view", _debugView);
                 break;
+            case Key.F3:
+                ShowPerfOverlay = !ShowPerfOverlay;
+                break;
         }
     }
 
@@ -179,12 +230,7 @@ public partial class AsciiView : Control
         return true;
     }
 
-    private void Resize(int step)
-    {
-        CellWidth = Mathf.Clamp(CellWidth + step, 4, 20);
-        CellHeight = CellWidth * 2;
-        UpdateGrid();
-    }
+    private void Resize(int step) => SetCellWidth(CellWidth + step);
 
     private void UpdateGrid()
     {

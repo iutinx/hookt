@@ -17,9 +17,36 @@ public partial class IsoCamera : Node3D
 
     private bool _autoPan;
     private Node3D? _follow;
+    private float _shakeRemaining;
+    private float _shakeDuration;
+    private float _shakeIntensity;
+    private float _shakePhase;
 
     public Basis ViewBasis => Basis.FromEuler(new Vector3(Mathf.DegToRad(Pitch), Mathf.DegToRad(Yaw), 0));
-    public Vector3 EyePosition => GlobalPosition + ViewBasis.Z * Distance;
+
+    public Vector3 EyePosition
+    {
+        get
+        {
+            var eye = GlobalPosition + ViewBasis.Z * Distance;
+            if (_shakeRemaining > 0f && _shakeDuration > 0f)
+            {
+                float falloff = _shakeRemaining / _shakeDuration;
+                float amp = _shakeIntensity * falloff * falloff;
+                float ox = Mathf.Sin(_shakePhase * 43.0f) * amp;
+                float oy = Mathf.Cos(_shakePhase * 57.0f) * amp;
+                eye += ViewBasis.X * ox + ViewBasis.Y * oy;
+            }
+            return eye;
+        }
+    }
+
+    public void AddShake(float intensity, float duration = 0.22f)
+    {
+        _shakeIntensity = Mathf.Max(_shakeIntensity * (_shakeDuration > 0f ? _shakeRemaining / _shakeDuration : 0f), intensity);
+        _shakeDuration = Mathf.Max(duration, 0.05f);
+        _shakeRemaining = _shakeDuration;
+    }
 
     public override void _Ready()
     {
@@ -29,13 +56,20 @@ public partial class IsoCamera : Node3D
 
     public override void _Process(double delta)
     {
+        float dt = (float)delta;
+        if (_shakeRemaining > 0f)
+        {
+            _shakeRemaining = Mathf.Max(0f, _shakeRemaining - dt);
+            _shakePhase += dt;
+        }
+
         if (!_autoPan)
         {
             _follow ??= GetTree().GetFirstNodeInGroup("player") as Node3D;
             if (_follow != null)
             {
                 var target = new Vector3(_follow.GlobalPosition.X, 0f, _follow.GlobalPosition.Z);
-                GlobalPosition = GlobalPosition.Lerp(target, Mathf.Min(1f, (float)delta * 7f));
+                GlobalPosition = GlobalPosition.Lerp(target, Mathf.Min(1f, dt * 7f));
                 return;
             }
         }
