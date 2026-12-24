@@ -15,6 +15,7 @@ public partial class FishingHud : Control
 {
     private FishingController? _fishing;
     private Render.AsciiView? _view;
+    private TitlePauseOverlay? _titlePause;
     private float _uiTime;
     private float _revealAnim;
     private FishingState _lastState = FishingState.Idle;
@@ -59,7 +60,9 @@ public partial class FishingHud : Control
         _uiTime += dt;
         _fishing ??= GetTree().GetFirstNodeInGroup("fishing_controller") as FishingController;
         _view ??= GetTree().GetFirstNodeInGroup("ascii_view") as Render.AsciiView;
-        if (_fishing == null || GameSession.Instance == null) return;
+        _titlePause ??= GetTree().GetFirstNodeInGroup("title_pause_overlay") as TitlePauseOverlay;
+        Visible = !(_titlePause?.IsInMainMenu ?? false);
+        if (!Visible || _fishing == null || GameSession.Instance == null) return;
 
         UpdateTopLeft();
         UpdatePerfOverlay();

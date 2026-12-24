@@ -41,6 +41,7 @@ public partial class FishingController : Node3D
     private IsoCamera? _iso;
     private FreeGlyphFx? _fx;
     private UI.MenuOverlay? _menu;
+    private UI.TitlePauseOverlay? _titlePause;
 
     // 3D FX visuals on GlyphTag.FxLayer
     private MeshInstance3D _aimMarker = null!;
@@ -88,7 +89,13 @@ public partial class FishingController : Node3D
         _iso ??= GetTree().GetFirstNodeInGroup("iso_camera") as IsoCamera;
         _fx ??= GetTree().GetFirstNodeInGroup("free_glyph_fx") as FreeGlyphFx;
         _menu ??= GetTree().GetFirstNodeInGroup("menu_overlay") as UI.MenuOverlay;
+        _titlePause ??= GetTree().GetFirstNodeInGroup("title_pause_overlay") as UI.TitlePauseOverlay;
         if (_player == null || _view == null) return;
+        if (_titlePause?.IsBlockingGameplay ?? false)
+        {
+            _aimMarker.Visible = false;
+            return;
+        }
 
         UpdateAimAndCanCast();
 
@@ -139,7 +146,7 @@ public partial class FishingController : Node3D
 
     public override void _UnhandledInput(InputEvent e)
     {
-        if (_menu?.IsOpen ?? false) return;
+        if ((_menu?.IsOpen ?? false) || (_titlePause?.IsBlockingGameplay ?? false)) return;
         if (e is InputEventMouseButton { ButtonIndex: MouseButton.Left } mb)
         {
             if (mb.Pressed) OnLeftPressed();

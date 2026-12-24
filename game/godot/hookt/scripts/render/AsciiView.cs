@@ -158,6 +158,7 @@ public partial class AsciiView : Control
         // Crisp monospace UI layer above post-processing.
         AddChild(new UI.FishingHud { Name = "FishingHud" });
         AddChild(new UI.MenuOverlay { Name = "MenuOverlay" });
+        AddChild(new UI.TitlePauseOverlay { Name = "TitlePauseOverlay" });
 
         Resized += UpdateGrid;
         UpdateGrid();

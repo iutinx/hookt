@@ -30,6 +30,7 @@ public partial class MenuOverlay : Control
     private HBoxContainer _toolbar = null!;
     private VBoxContainer _listBox = null!;
     private Button _btnBag = null!, _btnShop = null!, _btnBestiary = null!;
+    private TitlePauseOverlay? _titlePause;
 
     public override void _Ready()
     {
@@ -52,8 +53,15 @@ public partial class MenuOverlay : Control
             GameSession.Instance.ProfileChanged -= Refresh;
     }
 
+    public override void _Process(double delta)
+    {
+        _titlePause ??= GetTree().GetFirstNodeInGroup("title_pause_overlay") as TitlePauseOverlay;
+        Visible = !(_titlePause?.IsInMainMenu ?? false);
+    }
+
     public override void _UnhandledKeyInput(InputEvent e)
     {
+        if (_titlePause?.IsBlockingGameplay ?? false) return;
         if (e is not InputEventKey { Pressed: true, Echo: false } k) return;
         switch (k.Keycode)
         {

@@ -22,8 +22,10 @@ public partial class GameSession : Node
 
     public GameDatabase Db { get; private set; } = null!;
     public PlayerProfile Profile { get; private set; } = null!;
+    public GameSettings Settings { get; private set; } = null!;
     public IRandom Rng { get; private set; } = null!;
     public RegionDef CurrentRegion { get; private set; } = null!;
+    public bool HasSavedProfile => FileAccess.FileExists(SavePath);
 
     public event Action<CatchResult, bool, bool>? CatchRecorded;
     public event Action? ProfileChanged;
@@ -44,8 +46,17 @@ public partial class GameSession : Node
 
         Rng = new SeededRandom((int)(Time.GetTicksUsec() & 0x7FFFFFFF));
         CurrentRegion = Db.Regions["region_starter"];
+        Settings = GameSettings.Load();
         Profile = LoadOrCreateProfile();
     }
+
+    public void ApplyAndSaveSettings()
+    {
+        Settings.ApplyToTree(GetTree());
+        Settings.Save();
+    }
+
+    public void SaveSettingsOnly() => Settings.Save();
 
     public override void _Notification(int what)
     {

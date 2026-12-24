@@ -17,10 +17,14 @@ public partial class IsoCamera : Node3D
 
     private bool _autoPan;
     private Node3D? _follow;
+    private float _scenicTime;
     private float _shakeRemaining;
     private float _shakeDuration;
     private float _shakeIntensity;
     private float _shakePhase;
+
+    public bool MenuScenicMode { get; set; }
+    public Vector3 ScenicCenter { get; set; } = new(0.5f, 0f, 1.5f);
 
     public Basis ViewBasis => Basis.FromEuler(new Vector3(Mathf.DegToRad(Pitch), Mathf.DegToRad(Yaw), 0));
 
@@ -61,6 +65,17 @@ public partial class IsoCamera : Node3D
         {
             _shakeRemaining = Mathf.Max(0f, _shakeRemaining - dt);
             _shakePhase += dt;
+        }
+
+        if (MenuScenicMode && !_autoPan)
+        {
+            _scenicTime += dt;
+            var target = ScenicCenter + new Vector3(
+                Mathf.Sin(_scenicTime * 0.22f) * 2.4f,
+                0f,
+                Mathf.Cos(_scenicTime * 0.16f) * 1.8f);
+            GlobalPosition = GlobalPosition.Lerp(target, Mathf.Min(1f, dt * 1.8f));
+            return;
         }
 
         if (!_autoPan)
