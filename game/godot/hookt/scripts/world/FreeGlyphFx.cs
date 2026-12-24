@@ -37,6 +37,8 @@ public partial class FreeGlyphFx : Node3D
     private Splash[] _splashes = [];
     private readonly Random _rng = new(42);
     private float _time;
+    private float _weatherTimer = 45f;
+    private bool _weatherLocked;
 
     public override void _Ready()
     {
@@ -52,10 +54,16 @@ public partial class FreeGlyphFx : Node3D
     {
         if (e is InputEventKey { Pressed: true, Echo: false, Keycode: Key.R })
         {
-            RainEnabled = !RainEnabled;
-            _rainNode.Visible = RainEnabled;
-            _splashNode.Visible = RainEnabled;
+            SetRain(!RainEnabled);
+            _weatherTimer = 60f;
         }
+    }
+
+    public void SetRain(bool enabled)
+    {
+        RainEnabled = enabled;
+        _rainNode.Visible = RainEnabled;
+        _splashNode.Visible = RainEnabled;
     }
 
     public override void _Process(double delta)
@@ -77,6 +85,19 @@ public partial class FreeGlyphFx : Node3D
             _grassMat.SetShaderParameter("player_pos", _player.GlobalPosition);
 
         UpdateSparks(dt);
+        if (!_weatherLocked && GameSession.Instance != null)
+        {
+            _weatherTimer -= dt;
+            if (_weatherTimer <= 0f)
+            {
+                _weatherTimer = 40f + (float)_rng.NextDouble() * 35f;
+                var picked = Core.Rng.WeightedPicker.Pick(
+                    GameSession.Instance.CurrentRegion.Weather,
+                    w => w.Weight,
+                    GameSession.Instance.Rng);
+                SetRain(picked.Weather == Core.Stats.Weather.Rain);
+            }
+        }
         if (RainEnabled)
         {
             UpdateRain(dt);
@@ -333,8 +354,8 @@ public partial class FreeGlyphFx : Node3D
     {
         foreach (string arg in OS.GetCmdlineUserArgs())
         {
-            if (arg.Equals("--rain=off", StringComparison.OrdinalIgnoreCase)) RainEnabled = false;
-            else if (arg.Equals("--rain=on", StringComparison.OrdinalIgnoreCase)) RainEnabled = true;
+            if (arg.Equals("--rain=off", StringComparison.OrdinalIgnoreCase)) { RainEnabled = false; _weatherLocked = true; }
+            else if (arg.Equals("--rain=on", StringComparison.OrdinalIgnoreCase)) { RainEnabled = true; _weatherLocked = true; }
         }
     }
 }

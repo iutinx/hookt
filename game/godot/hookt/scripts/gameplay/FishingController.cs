@@ -38,6 +38,7 @@ public partial class FishingController : Node3D
 
     private PlayerController? _player;
     private AsciiView? _view;
+    private UI.MenuOverlay? _menu;
 
     // 3D FX visuals on GlyphTag.FxLayer
     private MeshInstance3D _aimMarker = null!;
@@ -78,6 +79,7 @@ public partial class FishingController : Node3D
 
         _player ??= GetTree().GetFirstNodeInGroup("player") as PlayerController;
         _view ??= GetTree().GetFirstNodeInGroup("ascii_view") as AsciiView;
+        _menu ??= GetTree().GetFirstNodeInGroup("menu_overlay") as UI.MenuOverlay;
         if (_player == null || _view == null) return;
 
         UpdateAimAndCanCast();
@@ -129,6 +131,7 @@ public partial class FishingController : Node3D
 
     public override void _UnhandledInput(InputEvent e)
     {
+        if (_menu?.IsOpen ?? false) return;
         if (e is InputEventMouseButton { ButtonIndex: MouseButton.Left } mb)
         {
             if (mb.Pressed) OnLeftPressed();

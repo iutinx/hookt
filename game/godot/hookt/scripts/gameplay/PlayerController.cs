@@ -20,6 +20,7 @@ public partial class PlayerController : Node3D
 
     private Node3D _visual = null!;
     private Node3D _rodTip = null!;
+    private UI.MenuOverlay? _menu;
     private float _walkCycle;
 
     public override void _Ready()
@@ -42,7 +43,8 @@ public partial class PlayerController : Node3D
     public override void _Process(double delta)
     {
         float dt = (float)delta;
-        if (MovementLocked)
+        _menu ??= GetTree().GetFirstNodeInGroup("menu_overlay") as UI.MenuOverlay;
+        if (MovementLocked || (_menu?.IsOpen ?? false))
         {
             _visual.Position = new Vector3(0f, Mathf.Lerp(_visual.Position.Y, 0f, dt * 12f), 0f);
             return;

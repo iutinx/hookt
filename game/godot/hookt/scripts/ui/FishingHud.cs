@@ -67,7 +67,7 @@ public partial class FishingHud : Control
         _topLeft.Text =
             $" {ctx.TimeOfDay?.ToString().ToUpperInvariant()}  |  {ctx.Weather?.ToString().ToUpperInvariant()}  |  {g.Profile.Coins}c  |  Bag: {g.Profile.Inventory.Count}\n" +
             $" Rod: {g.CurrentRod.Name}   Bait: {baitText}\n" +
-            $" WASD move · Hold LMB cast/reel · T time · R rain · +/- size";
+            $" WASD move · Hold LMB cast/reel · I bag · B shop · J bestiary";
     }
 
     private void UpdateStatePanels()

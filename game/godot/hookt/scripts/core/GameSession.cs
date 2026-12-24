@@ -11,11 +11,13 @@ using Hookt.World;
 namespace Hookt;
 
 /// <summary>
-/// Autoload singleton ("Game") that owns Hookt.Core state (database, profile, RNG)
-/// and bridges Godot world state (time of day, weather) into StatContext.
+/// Autoload singleton ("Game") that owns Hookt.Core state (database, profile, RNG),
+/// bridges Godot world state (time of day, weather) into StatContext, and handles auto-save/load.
 /// </summary>
 public partial class GameSession : Node
 {
+    public const string SavePath = "user://save.json";
+
     public static GameSession Instance { get; private set; } = null!;
 
     public GameDatabase Db { get; private set; } = null!;
@@ -41,8 +43,14 @@ public partial class GameSession : Node
             GD.PushError("[GameSession] Content validation errors:\n" + string.Join("\n", errors));
 
         Rng = new SeededRandom((int)(Time.GetTicksUsec() & 0x7FFFFFFF));
-        Profile = new PlayerProfile("rod_driftwood", startingCoins: 0);
         CurrentRegion = Db.Regions["region_starter"];
+        Profile = LoadOrCreateProfile();
+    }
+
+    public override void _Notification(int what)
+    {
+        if (what == NotificationWMCloseRequest)
+            Save();
     }
 
     public RodDef CurrentRod => Db.Rods[Profile.EquippedRodId];
@@ -85,16 +93,101 @@ public partial class GameSession : Node
         bool isNewRecord = !hadSpecies || result.WeightKg > prev!.RecordWeightKg;
         var item = Profile.AddCatch(result);
         Profile.ConsumeEquippedBait();
+        Save();
         CatchRecorded?.Invoke(result, !hadSpecies, isNewRecord);
         ProfileChanged?.Invoke();
         return (item, !hadSpecies, isNewRecord);
     }
 
+    public int SellFish(Guid instanceId)
+    {
+        int earned = Profile.SellFish(instanceId);
+        if (earned > 0) NotifyAndSave();
+        return earned;
+    }
+
     public int SellAllUnlocked()
     {
         int earned = Profile.SellAllUnlocked();
-        if (earned > 0) ProfileChanged?.Invoke();
+        if (earned > 0) NotifyAndSave();
         return earned;
+    }
+
+    public bool ToggleLock(Guid instanceId)
+    {
+        bool ok = Profile.ToggleLock(instanceId);
+        if (ok) NotifyAndSave();
+        return ok;
+    }
+
+    public bool BuyRod(string rodId)
+    {
+        if (!Db.Rods.TryGetValue(rodId, out var rod)) return false;
+        if (!Profile.BuyRod(rod)) return false;
+        Profile.EquipRod(rod.Id);
+        NotifyAndSave();
+        return true;
+    }
+
+    public bool EquipRod(string rodId)
+    {
+        if (!Profile.EquipRod(rodId)) return false;
+        NotifyAndSave();
+        return true;
+    }
+
+    public bool BuyBait(string baitId)
+    {
+        if (!Db.Baits.TryGetValue(baitId, out var bait)) return false;
+        if (!Profile.BuyBait(bait)) return false;
+        if (Profile.EquippedBaitId is null) Profile.EquipBait(bait.Id);
+        NotifyAndSave();
+        return true;
+    }
+
+    public bool EquipBait(string? baitId)
+    {
+        if (!Profile.EquipBait(baitId)) return false;
+        NotifyAndSave();
+        return true;
+    }
+
+    public void Save()
+    {
+        try
+        {
+            using var f = FileAccess.Open(SavePath, FileAccess.ModeFlags.Write);
+            f?.StoreString(Profile.ToJson());
+        }
+        catch (Exception ex)
+        {
+            GD.PushWarning($"[GameSession] Failed to save: {ex.Message}");
+        }
+    }
+
+    private PlayerProfile LoadOrCreateProfile()
+    {
+        if (FileAccess.FileExists(SavePath))
+        {
+            try
+            {
+                using var f = FileAccess.Open(SavePath, FileAccess.ModeFlags.Read);
+                var loaded = PlayerProfile.FromJson(f.GetAsText());
+                if (Db.Rods.ContainsKey(loaded.EquippedRodId))
+                    return loaded;
+            }
+            catch (Exception ex)
+            {
+                GD.PushWarning($"[GameSession] Save load failed, starting fresh: {ex.Message}");
+            }
+        }
+        return new PlayerProfile("rod_driftwood", startingCoins: 0);
+    }
+
+    private void NotifyAndSave()
+    {
+        Save();
+        ProfileChanged?.Invoke();
     }
 
     private static string ReadText(string resPath)
