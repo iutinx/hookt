@@ -17,8 +17,8 @@ namespace Hookt.UI;
 public partial class Hotbar : Control
 {
     private const int SlotCount = 9;
-    private const int SlotW = 74;
-    private const int SlotH = 56;
+    private const int SlotW = 64;
+    private const int SlotH = 54;
 
     private readonly Button[] _slots = new Button[SlotCount];
     private readonly Label[] _keyLabels = new Label[SlotCount];
@@ -96,8 +96,8 @@ public partial class Hotbar : Control
         // Slot 3: Fish Bag
         SetSlotContent(2, "<><", $"Bag ({g.Profile.Inventory.Count})", UiTheme.AccentMint);
 
-        // Slot 4: Shop
-        SetSlotContent(3, "[$]", "Shop", UiTheme.TextSecondary);
+        // Slot 4: Equipment & Shop
+        SetSlotContent(3, "[$]", "Equip", UiTheme.TextSecondary);
 
         // Slots 5..8: Owned Baits
         var ownedBaits = g.Db.Baits.Values
