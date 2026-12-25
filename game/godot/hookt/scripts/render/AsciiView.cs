@@ -192,7 +192,11 @@ public partial class AsciiView : Control
 
         _lighting ??= GetTree().GetFirstNodeInGroup("world_lighting") as World.WorldLighting;
         if (_lighting != null)
+        {
             _material.SetShaderParameter("bg_color", _lighting.CurrentBgColor);
+            _material.SetShaderParameter("day_factor", _lighting.DayFactor);
+            _postMaterial.SetShaderParameter("day_factor", _lighting.DayFactor);
+        }
     }
 
     public override void _UnhandledKeyInput(InputEvent e)

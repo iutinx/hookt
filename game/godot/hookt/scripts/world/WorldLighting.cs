@@ -132,13 +132,13 @@ public partial class WorldLighting : Node3D
         // Smoothstep blend for gentle transitions.
         float s = frac * frac * (3f - 2f * frac);
 
-        Color[] bg = [new("050714"), new("1a182b"), new("142538"), new("1c1224")];
-        Color[] amb = [new("2a3550"), new("5e4b5c"), new("6d8299"), new("5c3d46")];
-        float[] ambE = [0.75f, 0.95f, 1.25f, 0.85f];
+        Color[] bg = [new("050714"), new("141426"), new("0e1f33"), new("171122")];
+        Color[] amb = [new("2a3550"), new("52445a"), new("506c8c"), new("503642")];
+        float[] ambE = [0.72f, 0.68f, 0.66f, 0.64f];
         Color[] dir = [new("9fb4e8"), new("f0a875"), new("fff4dc"), new("e8845a")];
-        float[] dirE = [0.85f, 1.15f, 1.45f, 1.05f];
-        float[] pitch = [-50f, -28f, -62f, -26f];
-        float[] yaw = [-30f, 55f, 10f, -70f];
+        float[] dirE = [0.85f, 1.08f, 1.42f, 1.00f];
+        float[] pitch = [-50f, -28f, -56f, -26f];
+        float[] yaw = [-30f, 55f, 18f, -70f];
 
         CurrentBgColor = bg[i0].Lerp(bg[i1], s);
         _env.BackgroundColor = CurrentBgColor;

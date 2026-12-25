@@ -57,15 +57,15 @@ void vertex() {
 	vec4 world_pos = vec4(base_world + local_pos, 1.0);
 	POSITION = PROJECTION_MATRIX * VIEW_MATRIX * world_pos;
 
-	// Lighting: ambient night/day + warm campfire radial falloff.
-	vec3 base_col = COLOR.rgb * mix(0.52, 1.08, day_factor);
+	// Lighting: ambient night/day (controlled in daylight so grass stays rich & crisp) + campfire falloff.
+	vec3 base_col = COLOR.rgb * mix(0.50, 0.78, day_factor);
 	vec3 d = base_world - fire_pos;
-	float f = fire_flicker * exp(-dot(d, d) / 22.0) * mix(1.0, 0.35, day_factor);
+	float f = fire_flicker * exp(-dot(d, d) / 22.0) * mix(1.0, 0.25, day_factor);
 	vec3 fire_tint = vec3(1.0, 0.58, 0.18);
 	vec3 lit = mix(base_col, base_col * 1.35 + fire_tint * 0.82, clamp(f * 0.9, 0.0, 1.0));
-	lit *= mix(0.78, 1.12, tip);
+	lit *= mix(0.80, 1.08, tip);
 
-	v_color = vec4(lit, patch_alpha);
+	v_color = vec4(lit, patch_alpha * mix(1.0, 0.78, day_factor));
 }
 
 void fragment() {

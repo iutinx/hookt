@@ -24,6 +24,7 @@ uniform int ramp_len[16];
 uniform float color_boost = 1.5;
 uniform float outline_strength = 0.6;
 uniform float highlight_boost = 0.38;
+uniform float day_factor = 0.0; // 0 = night, 1 = day (drives auto-exposure & contrast)
 uniform vec3 bg_color : source_color = vec3(0.02, 0.03, 0.07);
 uniform int debug_view = 0; // 0 glyphs, 1 material ids, 2 raw scene
 
@@ -93,6 +94,10 @@ void fragment() {
 	bool adj_water = (ml == 3 || mr == 3 || mu == 3 || md == 3);
 	float shore_edge = (mat == 5 || mat == 1) && adj_water ? 0.75 : 0.0;
 
+	// Material-boundary separation (e.g. wood dock vs sand, stone path vs grass, sand vs grass).
+	bool diff_mat = (ml != mat && ml != 0) || (mr != mat && mr != 0) || (mu != mat && mu != 0) || (md != mat && md != 0);
+	float mat_seam = (mat != 0 && mat != 3 && diff_mat) ? 0.22 : 0.0;
+
 	// Character (mat 8) silhouette contrast: lift player glyphs + subtle dark halo on adjacent cells.
 	bool is_char = (mat == 8);
 	bool adj_char = !is_char && (ml == 8 || mr == 8 || mu == 8 || md == 8);
@@ -101,7 +106,12 @@ void fragment() {
 
 	float lum = dot(c, vec3(0.299, 0.587, 0.114));
 	float h = hash(cell + cell_origin);
-	float b = clamp(lum * gains[mat] * (1.0 + jitter[mat] * (h - 0.5) * 2.0), 0.0, 1.0);
+	// Day/night auto-exposure + soft highlight shoulder so sunlit surfaces stay in the rich mid-range
+	// instead of clipping to solid white '@'/'W'/'!' glyphs.
+	float exposure = mix(1.0, 0.82, day_factor);
+	float raw_b = lum * gains[mat] * exposure * (1.0 + jitter[mat] * (h - 0.5) * 2.0);
+	float shoulder = mix(0.12, 0.28, day_factor);
+	float b = clamp(raw_b / (1.0 + raw_b * shoulder), 0.0, 1.0);
 	if (is_char) {
 		b = clamp(b + highlight_boost * 0.35, 0.0, 1.0);
 	}
@@ -117,22 +127,25 @@ void fragment() {
 	vec2 scale = vec2(float(atlas_cols), float(atlas_rows));
 	float cov = textureGrad(atlas, auv, dFdx(g) / scale, dFdy(g) / scale).r;
 
-	vec3 tint = c * color_boost / max(lum, 0.08) * b;
+	float boost = mix(color_boost, 1.32, day_factor);
+	vec3 tint = clamp(c * boost / max(lum, 0.10) * b, vec3(0.0), vec3(1.12));
 	float opacity = min_opacity[mat] + (1.0 - min_opacity[mat]) * b;
 
 	if (outline_strength > 0.001) {
 		if (mat != 0 && mat != 3) {
-			tint *= 1.0 + edge * outline_strength * 0.55;
+			tint *= 1.0 + edge * outline_strength * mix(0.55, 0.38, day_factor);
 			opacity = mix(opacity, 1.0, edge * outline_strength * 0.40);
 		}
 		if (behind_shadow > 0.01 && !is_char) {
-			tint *= 1.0 - behind_shadow * outline_strength * 0.35;
+			tint *= 1.0 - behind_shadow * outline_strength * 0.42;
+		} else if (mat_seam > 0.01 && edge < 0.2 && !is_char) {
+			tint *= 1.0 - mat_seam * outline_strength * 0.55;
 		}
 		if (is_char) {
-			tint *= 1.0 + highlight_boost * 0.45;
-			opacity = max(opacity, 0.92);
+			tint = clamp(tint * (1.0 + highlight_boost * 0.40), vec3(0.0), vec3(1.15));
+			opacity = max(opacity, 0.94);
 		} else if (adj_char) {
-			tint *= 1.0 - outline_strength * 0.55;
+			tint *= 1.0 - outline_strength * 0.62;
 		}
 	}
 
