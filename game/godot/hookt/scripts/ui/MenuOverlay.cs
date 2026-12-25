@@ -4,6 +4,7 @@ using System.Collections.Generic;
 using System.Linq;
 using Godot;
 using Hookt.Core.Content;
+using Hookt.Core.Economy;
 using Hookt.Core.Stats;
 
 namespace Hookt.UI;
@@ -11,24 +12,24 @@ namespace Hookt.UI;
 public enum MenuTab { None, Bag, Shop, Bestiary }
 
 /// <summary>
-/// Economy & collection overlay:
-///  - Top-right quick buttons ([I] Bag, [B] Shop, [J] Bestiary)
-///  - Centered dark monospace drawer for Inventory (sort/lock/sell), Shop (sell, buy/equip rods & bait),
-///    and Bestiary (species discovery, record weight, mutations, hints).
+/// Fisch-inspired dark translucent ASCII-overlay UI drawers:
+///  - Bestiary & Rod Journal: Left location filter, 4-col square ASCII-art grid, Right detail card, footer %
+///  - Equipment & Shop: Tall vertical Rod stat cards + Right Baits sidebar with ASCII art
+///  - Fish Bag: Left color-coded Sort By pills, Top Sell All + Search bar, 5-col square tile grid
 /// </summary>
 public partial class MenuOverlay : Control
 {
     public MenuTab ActiveTab { get; private set; } = MenuTab.None;
     public bool IsOpen => ActiveTab != MenuTab.None;
 
-    private enum SortMode { Value, Weight, Rarity }
+    private enum SortMode { Weight, Favorite, Rarity, Name, Value }
     private SortMode _sort = SortMode.Value;
+    private string _searchQuery = "";
+    private string _zoneFilter = "All";
+    private bool _journalShowRods;
+    private string? _selectedJournalId;
 
-    private PanelContainer _modal = null!;
-    private Label _titleLabel = null!;
-    private Label _coinsLabel = null!;
-    private HBoxContainer _toolbar = null!;
-    private VBoxContainer _listBox = null!;
+    private Control _rootContainer = null!;
     private TitlePauseOverlay? _titlePause;
 
     public override void _Ready()
@@ -37,7 +38,13 @@ public partial class MenuOverlay : Control
         SetAnchorsAndOffsetsPreset(LayoutPreset.FullRect);
         MouseFilter = MouseFilterEnum.Ignore;
 
-        BuildModal();
+        _rootContainer = new Control
+        {
+            Visible = false,
+            MouseFilter = MouseFilterEnum.Stop,
+        };
+        _rootContainer.SetAnchorsAndOffsetsPreset(LayoutPreset.FullRect);
+        AddChild(_rootContainer);
 
         if (GameSession.Instance != null)
             GameSession.Instance.ProfileChanged += Refresh;
@@ -86,317 +93,727 @@ public partial class MenuOverlay : Control
     public void Toggle(MenuTab tab)
     {
         ActiveTab = ActiveTab == tab ? MenuTab.None : tab;
-        _modal.Visible = IsOpen;
+        _searchQuery = "";
+        _rootContainer.Visible = IsOpen;
         Refresh();
     }
 
     public void Close()
     {
         ActiveTab = MenuTab.None;
-        _modal.Visible = false;
+        _rootContainer.Visible = false;
     }
 
     private void Refresh()
     {
         if (!IsOpen || GameSession.Instance == null) return;
+        ClearChildren(_rootContainer);
 
-        var g = GameSession.Instance;
-        _coinsLabel.Text = $"{g.Profile.Coins} coins";
-
-        ClearChildren(_toolbar);
-        ClearChildren(_listBox);
+        // Subtle dark backdrop dimmer behind the drawer.
+        var dim = new ColorRect { Color = new Color("03060d", 0.52f), MouseFilter = MouseFilterEnum.Stop };
+        dim.SetAnchorsAndOffsetsPreset(LayoutPreset.FullRect);
+        _rootContainer.AddChild(dim);
 
         switch (ActiveTab)
         {
-            case MenuTab.Bag: BuildBagContent(); break;
-            case MenuTab.Shop: BuildShopContent(); break;
-            case MenuTab.Bestiary: BuildBestiaryContent(); break;
+            case MenuTab.Bestiary: BuildBestiaryView(); break;
+            case MenuTab.Shop: BuildEquipmentShopView(); break;
+            case MenuTab.Bag: BuildBagView(); break;
         }
     }
 
-    private void BuildBagContent()
+    // =========================================================================
+    // 1. BESTIARY & ROD JOURNAL (Fisch format: Sidebar + 4-col Grid + Detail)
+    // =========================================================================
+    private void BuildBestiaryView()
     {
         var g = GameSession.Instance;
-        int unlockedVal = g.Profile.Inventory.Where(f => !f.Locked).Sum(f => f.Value);
-        _titleLabel.Text = $"BAG  ({g.Profile.Inventory.Count} fish)";
+        var frame = MakeCenteredWindow(980, 520);
+        var outer = new VBoxContainer();
+        outer.AddThemeConstantOverride("separation", 10);
 
-        var sortBtn = MakeButton($"Sort: {_sort}", () =>
+        // --- Top header bar ---
+        var header = new HBoxContainer();
+        header.AddThemeConstantOverride("separation", 10);
+        string titleTxt = _journalShowRods ? "Rod Journal" : "Bestiary";
+        header.AddChild(UiTheme.MakeLabel(titleTxt, 20, UiTheme.TextPrimary));
+        var sub = UiTheme.MakeLabel(_journalShowRods ? "[All]" : $"[{_zoneFilter}]", 15, UiTheme.AccentAmber);
+        sub.SizeFlagsHorizontal = SizeFlags.ExpandFill;
+        header.AddChild(sub);
+
+        header.AddChild(MakeTabBtn("Fish", !_journalShowRods, UiTheme.BorderAccent, () =>
         {
-            _sort = (SortMode)(((int)_sort + 1) % 3);
+            _journalShowRods = false;
+            _selectedJournalId = null;
             Refresh();
-        });
-        _toolbar.AddChild(sortBtn);
-
-        var sellAllBtn = MakeButton($"Sell All Unlocked (+{unlockedVal}c)", () => g.SellAllUnlocked(), accent: unlockedVal > 0);
-        sellAllBtn.Disabled = unlockedVal == 0;
-        _toolbar.AddChild(sellAllBtn);
-
-        if (g.Profile.Inventory.Count == 0)
+        }));
+        header.AddChild(MakeTabBtn("Rods", _journalShowRods, new Color("c78cff"), () =>
         {
-            _listBox.AddChild(MakeLabel("Your bag is empty. Cast a line into the water!", 14, new Color("8c9bb8")));
+            _journalShowRods = true;
+            _selectedJournalId = null;
+            Refresh();
+        }));
+        header.AddChild(MakeCloseBtn());
+        outer.AddChild(header);
+
+        // --- Main 3-column body ---
+        var body = new HBoxContainer { SizeFlagsVertical = SizeFlags.ExpandFill };
+        body.AddThemeConstantOverride("separation", 10);
+
+        // Left: Locations / Filter sidebar
+        var leftCol = new VBoxContainer { CustomMinimumSize = new Vector2(165, 0) };
+        leftCol.AddThemeConstantOverride("separation", 6);
+        string[] filters = ["All", "Shallow", "Deep", "Night", "Rain"];
+        foreach (string f in filters)
+        {
+            string filter = f;
+            bool active = _zoneFilter == filter;
+            var btn = UiTheme.MakeButton(filter, () => { _zoneFilter = filter; Refresh(); }, accent: active, fontSize: 12, padX: 10, padY: 7);
+            btn.Alignment = HorizontalAlignment.Left;
+            leftCol.AddChild(btn);
+        }
+        body.AddChild(leftCol);
+
+        // Center: Search + 4-column square ASCII-art grid
+        var centerCol = new VBoxContainer { SizeFlagsHorizontal = SizeFlags.ExpandFill, SizeFlagsVertical = SizeFlags.ExpandFill };
+        centerCol.AddThemeConstantOverride("separation", 8);
+
+        var search = MakeSearchInput(_journalShowRods ? "Search Rods.." : "Search Fish..");
+        centerCol.AddChild(search);
+
+        var scroll = new ScrollContainer
+        {
+            SizeFlagsHorizontal = SizeFlags.ExpandFill,
+            SizeFlagsVertical = SizeFlags.ExpandFill,
+            HorizontalScrollMode = ScrollContainer.ScrollMode.Disabled,
+        };
+        var grid = new GridContainer { Columns = 4, SizeFlagsHorizontal = SizeFlags.ExpandFill };
+        grid.AddThemeConstantOverride("h_separation", 8);
+        grid.AddThemeConstantOverride("v_separation", 8);
+
+        if (_journalShowRods)
+            PopulateRodJournalGrid(grid, g);
+        else
+            PopulateFishBestiaryGrid(grid, g);
+
+        scroll.AddChild(grid);
+        centerCol.AddChild(scroll);
+
+        // Footer completion bar
+        float pct = _journalShowRods
+            ? (g.Db.Rods.Count > 0 ? 100f * g.Profile.OwnedRods.Count / g.Db.Rods.Count : 0f)
+            : (g.Db.Fish.Count > 0 ? 100f * g.Profile.Bestiary.Count / g.Db.Fish.Count : 0f);
+        string footTxt = _journalShowRods
+            ? $"{pct:F1}% Completed [Rods]   ·   {g.Profile.OwnedRods.Count}/{g.Db.Rods.Count} Unlocked"
+            : $"{pct:F1}% Completed [Starter Island]   ·   {g.Profile.Bestiary.Count}/{g.Db.Fish.Count} Discovered";
+        centerCol.AddChild(UiTheme.MakeLabel(footTxt, 12, UiTheme.TextSecondary));
+        body.AddChild(centerCol);
+
+        // Right: Large detail card inspector
+        var detailPanel = UiTheme.MakePanel(UiTheme.BorderMuted, padX: 14, padY: 14, deep: true);
+        detailPanel.CustomMinimumSize = new Vector2(245, 0);
+        detailPanel.MouseFilter = MouseFilterEnum.Stop;
+        var detailV = new VBoxContainer { Alignment = BoxContainer.AlignmentMode.Begin };
+        detailV.AddThemeConstantOverride("separation", 8);
+
+        if (_journalShowRods)
+            BuildRodDetail(detailV, g);
+        else
+            BuildFishDetail(detailV, g);
+
+        detailPanel.AddChild(detailV);
+        body.AddChild(detailPanel);
+
+        outer.AddChild(body);
+        frame.AddChild(outer);
+        _rootContainer.AddChild(frame);
+    }
+
+    private void PopulateFishBestiaryGrid(GridContainer grid, GameSession g)
+    {
+        var items = g.Db.Fish.Values
+            .Where(f => MatchesZoneFilter(f) && MatchesSearch(f.Name))
+            .OrderBy(f => f.Rarity).ThenBy(f => f.BaseValue)
+            .ToList();
+
+        if (_selectedJournalId == null && items.Count > 0)
+            _selectedJournalId = items[0].Id;
+
+        foreach (var fish in items)
+        {
+            bool found = g.Profile.Bestiary.ContainsKey(fish.Id);
+            bool selected = _selectedJournalId == fish.Id;
+            var rCol = UiTheme.RarityColor(fish.Rarity);
+            Color border = selected ? UiTheme.BorderAccent : (found ? new Color(rCol.R, rCol.G, rCol.B, 0.45f) : UiTheme.BorderMuted);
+
+            var card = MakeSquareCard(124, 118, border, () => { _selectedJournalId = fish.Id; Refresh(); });
+            var v = new VBoxContainer { Alignment = BoxContainer.AlignmentMode.Center, MouseFilter = MouseFilterEnum.Ignore };
+            v.AddThemeConstantOverride("separation", 4);
+
+            var preview = ItemArtGenerator.MakeAsciiPreview(fish.Id, new Vector2(106, 66), new Vector2(18, 9), silhouette: !found);
+            preview.SizeFlagsHorizontal = SizeFlags.ShrinkCenter;
+            v.AddChild(preview);
+
+            var nameLbl = UiTheme.MakeLabel(found ? fish.Name : "???", 12, found ? rCol : UiTheme.TextMuted);
+            nameLbl.HorizontalAlignment = HorizontalAlignment.Center;
+            v.AddChild(nameLbl);
+
+            card.AddChild(v);
+            grid.AddChild(card);
+        }
+    }
+
+    private void PopulateRodJournalGrid(GridContainer grid, GameSession g)
+    {
+        var rods = g.Db.Rods.Values
+            .Where(r => MatchesSearch(r.Name))
+            .OrderBy(r => r.Price)
+            .ToList();
+
+        if (_selectedJournalId == null && rods.Count > 0)
+            _selectedJournalId = rods[0].Id;
+
+        foreach (var rod in rods)
+        {
+            bool owned = g.Profile.OwnedRods.Contains(rod.Id);
+            bool selected = _selectedJournalId == rod.Id;
+            Color border = selected ? new Color("c78cff") : (owned ? UiTheme.BorderAccent : UiTheme.BorderMuted);
+
+            var card = MakeSquareCard(124, 118, border, () => { _selectedJournalId = rod.Id; Refresh(); });
+            var v = new VBoxContainer { Alignment = BoxContainer.AlignmentMode.Center, MouseFilter = MouseFilterEnum.Ignore };
+            v.AddThemeConstantOverride("separation", 4);
+
+            var preview = ItemArtGenerator.MakeAsciiPreview(rod.Id, new Vector2(72, 74), new Vector2(10, 14), silhouette: !owned);
+            preview.SizeFlagsHorizontal = SizeFlags.ShrinkCenter;
+            v.AddChild(preview);
+
+            var nameLbl = UiTheme.MakeLabel(owned ? rod.Name : "???", 11, owned ? UiTheme.TextPrimary : UiTheme.TextMuted);
+            nameLbl.HorizontalAlignment = HorizontalAlignment.Center;
+            v.AddChild(nameLbl);
+
+            card.AddChild(v);
+            grid.AddChild(card);
+        }
+    }
+
+    private void BuildFishDetail(VBoxContainer v, GameSession g)
+    {
+        if (_selectedJournalId == null || !g.Db.Fish.TryGetValue(_selectedJournalId, out var fish))
+        {
+            v.AddChild(UiTheme.MakeLabel("Select a species", 12, UiTheme.TextMuted));
             return;
         }
+        bool found = g.Profile.Bestiary.TryGetValue(fish.Id, out var entry);
+        var rCol = UiTheme.RarityColor(fish.Rarity);
 
-        var items = g.Profile.Inventory.AsEnumerable();
-        items = _sort switch
+        var preview = ItemArtGenerator.MakeAsciiPreview(fish.Id, new Vector2(205, 118), new Vector2(26, 13), silhouette: !found);
+        preview.SizeFlagsHorizontal = SizeFlags.ShrinkCenter;
+        v.AddChild(preview);
+
+        var title = UiTheme.MakeLabel(found ? fish.Name : "???", 16, found ? rCol : UiTheme.TextMuted);
+        title.HorizontalAlignment = HorizontalAlignment.Center;
+        v.AddChild(title);
+
+        var rTag = UiTheme.MakeLabel(UiTheme.RarityTag(fish.Rarity), 11, rCol);
+        rTag.HorizontalAlignment = HorizontalAlignment.Center;
+        v.AddChild(rTag);
+        v.AddChild(UiTheme.MakeDivider());
+
+        string habitat = fish.Tags.Length > 0 ? string.Join(", ", fish.Tags) : "anywhere";
+        v.AddChild(UiTheme.MakeLabel($"Habitat: {habitat}", 12, UiTheme.AccentAmber));
+
+        if (found)
         {
-            SortMode.Weight => items.OrderByDescending(f => f.WeightKg),
-            SortMode.Rarity => items.OrderByDescending(f => g.Db.Fish[f.FishId].Rarity).ThenByDescending(f => f.Value),
-            _ => items.OrderByDescending(f => f.Value),
-        };
-
-        foreach (var item in items)
+            v.AddChild(UiTheme.MakeLabel($"Caught: {entry!.CaughtCount}", 12, UiTheme.TextPrimary));
+            v.AddChild(UiTheme.MakeLabel($"Record: {entry.RecordWeightKg:F2} kg", 12, UiTheme.TextPrimary));
+            v.AddChild(UiTheme.MakeLabel($"Base Value: {fish.BaseValue} C$", 12, UiTheme.AccentMint));
+            if (entry.MutationsFound.Count > 0)
+            {
+                string muts = string.Join(", ", entry.MutationsFound.Select(id => g.Db.Mutations.TryGetValue(id, out var m) ? m.Name : id));
+                var mLbl = UiTheme.MakeLabel($"Mutations: {muts}", 11, UiTheme.AccentCyan);
+                mLbl.AutowrapMode = TextServer.AutowrapMode.WordSmart;
+                v.AddChild(mLbl);
+            }
+            v.AddChild(UiTheme.MakeDivider());
+            var lore = UiTheme.MakeLabel($"\"{fish.Lore}\"", 11, UiTheme.TextSecondary);
+            lore.AutowrapMode = TextServer.AutowrapMode.WordSmart;
+            v.AddChild(lore);
+        }
+        else
         {
-            var fish = g.Db.Fish[item.FishId];
-            var mut = item.MutationId is not null && g.Db.Mutations.TryGetValue(item.MutationId, out var m) ? m : null;
-            string mutPrefix = mut is not null ? $"{mut.Name} " : "";
-
-            var row = MakeRowContainer();
-            var art = MakeLabel(fish.Glyph.Char, 15, new Color(mut?.Tint ?? fish.Glyph.Color));
-            art.CustomMinimumSize = new Vector2(82, 0);
-            row.AddChild(art);
-
-            var info = MakeLabel(
-                $"{mutPrefix}{fish.Name}  ({fish.Rarity})  ·  {item.WeightKg:F2} kg  ·  {item.Value}c",
-                14, RarityColor(fish.Rarity));
-            info.SizeFlagsHorizontal = SizeFlags.ExpandFill;
-            row.AddChild(info);
-
-            var lockBtn = MakeButton(item.Locked ? "Unlock" : "Lock", () => g.ToggleLock(item.InstanceId));
-            row.AddChild(lockBtn);
-
-            var sellBtn = MakeButton("Sell", () => g.SellFish(item.InstanceId), accent: !item.Locked);
-            sellBtn.Disabled = item.Locked;
-            row.AddChild(sellBtn);
-
-            _listBox.AddChild(row);
+            var hint = UiTheme.MakeLabel("Undiscovered silhouette.\nFish in the matching habitat & weather to record this species.", 11, UiTheme.TextMuted);
+            hint.AutowrapMode = TextServer.AutowrapMode.WordSmart;
+            v.AddChild(hint);
         }
     }
 
-    private void BuildShopContent()
+    private void BuildRodDetail(VBoxContainer v, GameSession g)
+    {
+        if (_selectedJournalId == null || !g.Db.Rods.TryGetValue(_selectedJournalId, out var rod))
+        {
+            v.AddChild(UiTheme.MakeLabel("Select a rod", 12, UiTheme.TextMuted));
+            return;
+        }
+        bool owned = g.Profile.OwnedRods.Contains(rod.Id);
+        bool equipped = g.Profile.EquippedRodId == rod.Id;
+
+        v.AddChild(UiTheme.MakeLabel($"Control:    {rod.Base.GetValueOrDefault(Stat.Control):F2}", 12, UiTheme.TextPrimary));
+        v.AddChild(UiTheme.MakeLabel($"Luck:       {rod.Base.GetValueOrDefault(Stat.Luck):F0}%", 12, UiTheme.TextPrimary));
+        v.AddChild(UiTheme.MakeLabel($"Bite Speed: {rod.Base.GetValueOrDefault(Stat.BiteSpeed):F2}x", 12, UiTheme.TextPrimary));
+        v.AddChild(UiTheme.MakeLabel($"Resilience: {rod.Base.GetValueOrDefault(Stat.Resilience):F0}", 12, UiTheme.TextPrimary));
+
+        var preview = ItemArtGenerator.MakeAsciiPreview(rod.Id, new Vector2(110, 145), new Vector2(14, 20), silhouette: !owned);
+        preview.SizeFlagsHorizontal = SizeFlags.ShrinkCenter;
+        v.AddChild(preview);
+
+        var title = UiTheme.MakeLabel(owned ? rod.Name : "???", 15, owned ? UiTheme.TextPrimary : UiTheme.TextMuted);
+        title.HorizontalAlignment = HorizontalAlignment.Center;
+        v.AddChild(title);
+
+        string rodInfo = FormatModifiers(rod.Modifiers);
+        if (string.IsNullOrEmpty(rodInfo)) rodInfo = $"Enchant Slots: {rod.EnchantSlots}";
+        var desc = UiTheme.MakeLabel(owned ? rodInfo : $"Cost: {rod.Price} C$ in Equipment", 11, UiTheme.TextSecondary);
+        desc.HorizontalAlignment = HorizontalAlignment.Center;
+        desc.AutowrapMode = TextServer.AutowrapMode.WordSmart;
+        v.AddChild(desc);
+
+        if (owned && !equipped)
+            v.AddChild(UiTheme.MakeButton("[Equip]", () => g.EquipRod(rod.Id), accent: true));
+    }
+
+    // =========================================================================
+    // 2. EQUIPMENT & SHOP (Fisch format: Tall Rod Cards + Right Baits Sidebar)
+    // =========================================================================
+    private void BuildEquipmentShopView()
     {
         var g = GameSession.Instance;
-        _titleLabel.Text = "MERCHANT  —  RODS & BAIT";
+        var frame = MakeCenteredWindow(980, 520);
+        var outer = new VBoxContainer();
+        outer.AddThemeConstantOverride("separation", 10);
 
-        int unlockedVal = g.Profile.Inventory.Where(f => !f.Locked).Sum(f => f.Value);
-        var sellAllBtn = MakeButton($"Sell All Fish (+{unlockedVal}c)", () => g.SellAllUnlocked(), accent: unlockedVal > 0);
-        sellAllBtn.Disabled = unlockedVal == 0;
-        _toolbar.AddChild(sellAllBtn);
+        // Top bar
+        var header = new HBoxContainer();
+        header.AddThemeConstantOverride("separation", 12);
+        header.AddChild(UiTheme.MakeLabel("Fishing Rods & Equipment", 19, UiTheme.TextPrimary));
+        var unlockedLbl = UiTheme.MakeLabel($"{g.Profile.OwnedRods.Count}/{g.Db.Rods.Count} Unlocked", 13, UiTheme.TextSecondary);
+        unlockedLbl.SizeFlagsHorizontal = SizeFlags.ExpandFill;
+        header.AddChild(unlockedLbl);
+        header.AddChild(UiTheme.MakeLabel($"{g.Profile.Coins:N0} C$", 16, UiTheme.AccentGold));
+        header.AddChild(MakeCloseBtn());
+        outer.AddChild(header);
 
-        _listBox.AddChild(MakeLabel("RODS", 13, new Color("ffd166")));
+        var split = new HBoxContainer { SizeFlagsVertical = SizeFlags.ExpandFill };
+        split.AddThemeConstantOverride("separation", 12);
+
+        // Left: Horizontal row of tall vertical Rod cards
+        var rodScroll = new ScrollContainer
+        {
+            SizeFlagsHorizontal = SizeFlags.ExpandFill,
+            SizeFlagsVertical = SizeFlags.ExpandFill,
+            VerticalScrollMode = ScrollContainer.ScrollMode.Disabled,
+        };
+        var rodRow = new HBoxContainer { SizeFlagsVertical = SizeFlags.ExpandFill };
+        rodRow.AddThemeConstantOverride("separation", 10);
+
         foreach (var rod in g.Db.Rods.Values.OrderBy(r => r.Price))
         {
             bool owned = g.Profile.OwnedRods.Contains(rod.Id);
             bool equipped = g.Profile.EquippedRodId == rod.Id;
+            bool canAfford = g.Profile.Coins >= rod.Price;
 
-            var row = MakeRowContainer();
-            double ctrl = rod.Base.GetValueOrDefault(Stat.Control);
-            double res = rod.Base.GetValueOrDefault(Stat.Resilience);
-            double luck = rod.Base.GetValueOrDefault(Stat.Luck);
-            string modDesc = FormatModifiers(rod.Modifiers);
+            Color cardBorder = equipped ? UiTheme.BorderAccent : (owned ? UiTheme.BorderAmber : UiTheme.BorderMuted);
+            var card = UiTheme.MakePanel(cardBorder, padX: 12, padY: 12, deep: true);
+            card.CustomMinimumSize = new Vector2(210, 420);
+            card.MouseFilter = MouseFilterEnum.Stop;
 
-            var text = MakeLabel(
-                $"{rod.Name}\n  Ctrl {ctrl:F2} · Res {res:F0} · Luck {luck:F0}" + (modDesc.Length > 0 ? $" · {modDesc}" : ""),
-                13, equipped ? new Color("9ff7ff") : new Color("dce4f2"));
-            text.SizeFlagsHorizontal = SizeFlags.ExpandFill;
-            row.AddChild(text);
+            var cv = new VBoxContainer();
+            cv.AddThemeConstantOverride("separation", 4);
+
+            cv.AddChild(UiTheme.MakeLabel($"Bite Speed: {rod.Base.GetValueOrDefault(Stat.BiteSpeed):F2}x", 11, UiTheme.TextSecondary));
+            cv.AddChild(UiTheme.MakeLabel($"Luck:       {rod.Base.GetValueOrDefault(Stat.Luck):F0}%", 11, UiTheme.TextSecondary));
+            cv.AddChild(UiTheme.MakeLabel($"Control:    {rod.Base.GetValueOrDefault(Stat.Control):F2}", 11, UiTheme.TextSecondary));
+            cv.AddChild(UiTheme.MakeLabel($"Resilience: {rod.Base.GetValueOrDefault(Stat.Resilience):F0}", 11, UiTheme.TextSecondary));
+
+            var art = ItemArtGenerator.MakeAsciiPreview(rod.Id, new Vector2(115, 165), new Vector2(14, 22), silhouette: false);
+            art.SizeFlagsHorizontal = SizeFlags.ShrinkCenter;
+            art.SizeFlagsVertical = SizeFlags.ExpandFill;
+            cv.AddChild(art);
+
+            var rName = UiTheme.MakeLabel($"[{rod.Name}]", 13, equipped ? UiTheme.AccentCyan : UiTheme.TextPrimary);
+            rName.HorizontalAlignment = HorizontalAlignment.Center;
+            cv.AddChild(rName);
+
+            string modTxt = FormatModifiers(rod.Modifiers);
+            if (string.IsNullOrEmpty(modTxt)) modTxt = $"Cast: {rod.Base.GetValueOrDefault(Stat.CastDistance):F1}x";
+            var desc = UiTheme.MakeLabel(modTxt, 10, UiTheme.TextMuted);
+            desc.HorizontalAlignment = HorizontalAlignment.Center;
+            desc.AutowrapMode = TextServer.AutowrapMode.WordSmart;
+            desc.CustomMinimumSize = new Vector2(0, 34);
+            cv.AddChild(desc);
 
             if (equipped)
             {
-                var b = MakeButton("Equipped", () => { });
-                b.Disabled = true;
-                row.AddChild(b);
+                var eqBtn = UiTheme.MakeButton("[Equipped]", () => { }, accent: false, fontSize: 12);
+                eqBtn.Disabled = true;
+                cv.AddChild(eqBtn);
             }
             else if (owned)
             {
-                row.AddChild(MakeButton("Equip", () => g.EquipRod(rod.Id), accent: true));
+                cv.AddChild(MakeGreenBtn("[Equip]", () => g.EquipRod(rod.Id)));
             }
             else
             {
-                bool canAfford = g.Profile.Coins >= rod.Price;
-                var b = MakeButton($"Buy {rod.Price}c", () => g.BuyRod(rod.Id), accent: canAfford);
-                b.Disabled = !canAfford;
-                row.AddChild(b);
+                var buyBtn = MakeGreenBtn($"[Buy · {rod.Price} C$]", () => g.BuyRod(rod.Id));
+                buyBtn.Disabled = !canAfford;
+                cv.AddChild(buyBtn);
             }
-            _listBox.AddChild(row);
+
+            card.AddChild(cv);
+            rodRow.AddChild(card);
         }
 
-        _listBox.AddChild(MakeLabel("\nBAIT", 13, new Color("ffd166")));
+        rodScroll.AddChild(rodRow);
+        split.AddChild(rodScroll);
+
+        // Right: Baits vertical sidebar
+        var baitPanel = UiTheme.MakePanel(UiTheme.BorderMuted, padX: 12, padY: 10, deep: true);
+        baitPanel.CustomMinimumSize = new Vector2(265, 0);
+        baitPanel.MouseFilter = MouseFilterEnum.Stop;
+        var bv = new VBoxContainer();
+        bv.AddThemeConstantOverride("separation", 8);
+        bv.AddChild(UiTheme.MakeLabel("Baits", 17, UiTheme.TextPrimary));
+        bv.AddChild(UiTheme.MakeDivider());
+
+        var baitScroll = new ScrollContainer
+        {
+            SizeFlagsVertical = SizeFlags.ExpandFill,
+            HorizontalScrollMode = ScrollContainer.ScrollMode.Disabled,
+        };
+        var baitList = new VBoxContainer { SizeFlagsHorizontal = SizeFlags.ExpandFill };
+        baitList.AddThemeConstantOverride("separation", 8);
+
         foreach (var bait in g.Db.Baits.Values.OrderBy(b => b.Price))
         {
             int count = g.Profile.BaitCounts.GetValueOrDefault(bait.Id);
             bool equipped = g.Profile.EquippedBaitId == bait.Id;
-            string modDesc = FormatModifiers(bait.Modifiers);
-
-            var row = MakeRowContainer();
-            var text = MakeLabel(
-                $"{bait.Name}  (owned: {count})\n  +{bait.Stack} per pack · {modDesc}",
-                13, equipped ? new Color("9ff7ff") : new Color("dce4f2"));
-            text.SizeFlagsHorizontal = SizeFlags.ExpandFill;
-            row.AddChild(text);
-
             bool canAfford = g.Profile.Coins >= bait.Price;
-            var buyBtn = MakeButton($"Buy +{bait.Stack} ({bait.Price}c)", () => g.BuyBait(bait.Id), accent: canAfford);
-            buyBtn.Disabled = !canAfford;
-            row.AddChild(buyBtn);
+
+            var bc = UiTheme.MakePanel(equipped ? UiTheme.BorderAccent : UiTheme.BorderMuted, padX: 10, padY: 8, deep: false);
+            bc.MouseFilter = MouseFilterEnum.Stop;
+            var bcv = new VBoxContainer();
+            bcv.AddThemeConstantOverride("separation", 4);
+
+            var modLbl = UiTheme.MakeLabel(FormatModifiers(bait.Modifiers), 10, UiTheme.TextSecondary);
+            modLbl.AutowrapMode = TextServer.AutowrapMode.WordSmart;
+            bcv.AddChild(modLbl);
+
+            var bArt = ItemArtGenerator.MakeAsciiPreview(bait.Id, new Vector2(56, 56), new Vector2(10, 10));
+            bArt.SizeFlagsHorizontal = SizeFlags.ShrinkCenter;
+            bcv.AddChild(bArt);
+
+            var bName = UiTheme.MakeLabel($"[{bait.Name}]  x{count}", 12, equipped ? UiTheme.AccentCyan : UiTheme.TextPrimary);
+            bName.HorizontalAlignment = HorizontalAlignment.Center;
+            bcv.AddChild(bName);
+
+            var btnRow = new HBoxContainer { Alignment = BoxContainer.AlignmentMode.Center };
+            btnRow.AddThemeConstantOverride("separation", 6);
+            var buyB = MakeGreenBtn($"Buy +{bait.Stack} ({bait.Price} C$)", () => g.BuyBait(bait.Id));
+            buyB.Disabled = !canAfford;
+            btnRow.AddChild(buyB);
 
             if (equipped)
-                row.AddChild(MakeButton("Unequip", () => g.EquipBait(null)));
+                btnRow.AddChild(UiTheme.MakeButton("Off", () => g.EquipBait(null), fontSize: 11, padX: 8, padY: 4));
             else if (count > 0)
-                row.AddChild(MakeButton("Equip", () => g.EquipBait(bait.Id), accent: true));
+                btnRow.AddChild(MakeGreenBtn("Equip", () => g.EquipBait(bait.Id)));
 
-            _listBox.AddChild(row);
+            bcv.AddChild(btnRow);
+            bc.AddChild(bcv);
+            baitList.AddChild(bc);
         }
+
+        baitScroll.AddChild(baitList);
+        bv.AddChild(baitScroll);
+        baitPanel.AddChild(bv);
+        split.AddChild(baitPanel);
+
+        outer.AddChild(split);
+        frame.AddChild(outer);
+        _rootContainer.AddChild(frame);
     }
 
-    private void BuildBestiaryContent()
+    // =========================================================================
+    // 3. FISH BAG / INVENTORY (Fisch format: Left Sort By + Top Sell + 5-col Grid)
+    // =========================================================================
+    private void BuildBagView()
     {
         var g = GameSession.Instance;
-        int discovered = g.Profile.Bestiary.Count;
-        int total = g.Db.Fish.Count;
-        _titleLabel.Text = $"╔═ FIELD JOURNAL  ·  {discovered} / {total} SPECIES ═╗";
-
-        foreach (var fish in g.Db.Fish.Values.OrderBy(f => f.Rarity).ThenBy(f => f.BaseValue))
+        var container = new HBoxContainer
         {
-            bool found = g.Profile.Bestiary.TryGetValue(fish.Id, out var entry);
-            var rCol = UiTheme.RarityColor(fish.Rarity);
+            AnchorLeft = 0.5f,
+            AnchorRight = 0.5f,
+            AnchorTop = 0.5f,
+            AnchorBottom = 0.5f,
+            OffsetLeft = -490,
+            OffsetRight = 490,
+            OffsetTop = -255,
+            OffsetBottom = 225,
+        };
+        container.AddThemeConstantOverride("separation", 12);
 
-            var card = UiTheme.MakePanel(found ? new Color(rCol.R, rCol.G, rCol.B, 0.55f) : UiTheme.BorderMuted, padX: 12, padY: 10, deep: false);
-            var row = MakeRowContainer();
-            row.AddThemeConstantOverride("separation", 14);
+        // Left: Color-coded Sort By column (matching Fisch Screenshot 7)
+        var sortCol = new VBoxContainer { CustomMinimumSize = new Vector2(126, 0) };
+        sortCol.AddThemeConstantOverride("separation", 8);
+        var sortTitle = UiTheme.MakeLabel("Sort By", 15, UiTheme.TextPrimary);
+        sortTitle.HorizontalAlignment = HorizontalAlignment.Center;
+        sortCol.AddChild(sortTitle);
+        sortCol.AddChild(UiTheme.MakeDivider());
 
-            // Distinct multi-line ASCII portrait (caught) or dark silhouette (uncaught).
-            string artText = found ? FishArt.GetPortrait(fish.Id) : FishArt.GetSilhouette(fish.Id);
-            Color artCol = found ? new Color(fish.Glyph.Color) : UiTheme.SilhouetteDim;
-            var artBox = UiTheme.MakePanel(new Color("1e304a", 0.55f), padX: 8, padY: 6, deep: true);
-            artBox.CustomMinimumSize = new Vector2(188, 72);
-            var artLbl = MakeLabel(artText, 10, artCol);
-            artLbl.HorizontalAlignment = HorizontalAlignment.Center;
-            artLbl.VerticalAlignment = VerticalAlignment.Center;
-            artBox.AddChild(artLbl);
-            row.AddChild(artBox);
+        (SortMode Mode, string Label, Color Border)[] sorts =
+        [
+            (SortMode.Weight, "Weight", UiTheme.BorderAccent),
+            (SortMode.Favorite, "Favorite", UiTheme.BorderGold),
+            (SortMode.Rarity, "Rarity", UiTheme.AccentCoral),
+            (SortMode.Name, "Name", new Color("c78cff")),
+            (SortMode.Value, "Value", UiTheme.AccentMint),
+        ];
 
-            var infoCol = new VBoxContainer { SizeFlagsHorizontal = SizeFlags.ExpandFill };
-            infoCol.AddThemeConstantOverride("separation", 3);
-
-            string titleText = found
-                ? $"{fish.Name}   {UiTheme.RarityTag(fish.Rarity)}"
-                : $"???   {UiTheme.RarityTag(fish.Rarity)}";
-            infoCol.AddChild(MakeLabel(titleText, 13, found ? rCol : UiTheme.TextMuted));
-
-            string hint = fish.Tags.Length > 0 ? string.Join(" · ", fish.Tags) : "any water";
-            if (found)
+        foreach (var s in sorts)
+        {
+            var mode = s.Mode;
+            bool active = _sort == mode;
+            var btn = new Button
             {
-                string muts = entry!.MutationsFound.Count > 0
-                    ? "  |  Muts: " + string.Join(", ", entry.MutationsFound.Select(id => g.Db.Mutations.TryGetValue(id, out var m) ? m.Name : id))
-                    : "";
-                var statsLbl = MakeLabel($"Caught: {entry.CaughtCount}  ·  Record: {entry.RecordWeightKg:F2} kg  ·  Habitat: {hint}{muts}", 11, UiTheme.AccentAmber);
-                statsLbl.AutowrapMode = TextServer.AutowrapMode.WordSmart;
-                infoCol.AddChild(statsLbl);
-                var lore = MakeLabel($"\"{fish.Lore}\"", 11, UiTheme.TextSecondary);
-                lore.AutowrapMode = TextServer.AutowrapMode.WordSmart;
-                infoCol.AddChild(lore);
-            }
-            else
-            {
-                infoCol.AddChild(MakeLabel($"Undiscovered silhouette  ·  Habitat: {hint}", 11, UiTheme.TextMuted));
-                infoCol.AddChild(MakeLabel("Catch this species to record its entry in the journal.", 11, new Color("4c6382")));
-            }
-
-            row.AddChild(infoCol);
-            card.AddChild(row);
-            _listBox.AddChild(card);
+                Text = (active ? "▲ " : "  ") + s.Label,
+                FocusMode = FocusModeEnum.None,
+                Alignment = HorizontalAlignment.Left,
+            };
+            btn.AddThemeFontOverride("font", UiTheme.MonoFont);
+            btn.AddThemeFontSizeOverride("font_size", 12);
+            btn.AddThemeColorOverride("font_color", active ? Colors.White : s.Border);
+            btn.AddThemeStyleboxOverride("normal", UiTheme.MakeBox(active ? UiTheme.BgSlotActive : UiTheme.BgDeep, s.Border, 10, 6, active ? 2 : 1));
+            btn.AddThemeStyleboxOverride("hover", UiTheme.MakeBox(UiTheme.BgSlotHover, s.Border, 10, 6, 2));
+            btn.Pressed += () => { AudioManager.Instance?.PlaySfx("ui_click", -6f); _sort = mode; Refresh(); };
+            sortCol.AddChild(btn);
         }
-    }
+        container.AddChild(sortCol);
 
-    private static string FormatModifiers(Modifier[] mods)
-    {
-        if (mods.Length == 0) return "";
-        return string.Join(", ", mods.Select(m =>
-        {
-            string val = m.Type == ModifierType.Flat ? $"+{m.Value:F0}" : $"+{m.Value:F0}%";
-            string cond = "";
-            if (m.Condition?.TimeOfDay is not null) cond = $" ({m.Condition.TimeOfDay})";
-            else if (m.Condition?.Weather is not null) cond = $" ({m.Condition.Weather})";
-            else if (m.Condition?.Zone is not null) cond = $" ({m.Condition.Zone})";
-            return $"{val} {m.Stat}{cond}";
-        }));
-    }
+        // Right/Center: Top actions + dark square fish grid
+        var mainCol = new VBoxContainer { SizeFlagsHorizontal = SizeFlags.ExpandFill, SizeFlagsVertical = SizeFlags.ExpandFill };
+        mainCol.AddThemeConstantOverride("separation", 8);
 
-    private void BuildModal()
-    {
-        _modal = UiTheme.MakePanel(UiTheme.BorderAccent, padX: 18, padY: 16, deep: true);
-        _modal.AnchorLeft = 0.5f;
-        _modal.AnchorRight = 0.5f;
-        _modal.AnchorTop = 0.5f;
-        _modal.AnchorBottom = 0.5f;
-        _modal.OffsetLeft = -385;
-        _modal.OffsetRight = 385;
-        _modal.OffsetTop = -255;
-        _modal.OffsetBottom = 215;
-        _modal.Visible = false;
-        _modal.MouseFilter = MouseFilterEnum.Stop;
+        int unlockedVal = g.Profile.Inventory.Where(f => !f.Locked).Sum(f => f.Value);
+        var topActions = new HBoxContainer();
+        topActions.AddThemeConstantOverride("separation", 10);
 
-        var root = new VBoxContainer();
-        root.AddThemeConstantOverride("separation", 10);
+        var sellAllBtn = MakeGreenBtn($"Sell All Unlocked  (+{unlockedVal:N0} C$)", () => g.SellAllUnlocked());
+        sellAllBtn.Disabled = unlockedVal <= 0;
+        topActions.AddChild(sellAllBtn);
 
-        var header = new HBoxContainer();
-        _titleLabel = MakeLabel("", 16, UiTheme.TextPrimary);
-        _titleLabel.SizeFlagsHorizontal = SizeFlags.ExpandFill;
-        _coinsLabel = MakeLabel("0 coins", 14, UiTheme.AccentGold);
-        var closeBtn = MakeButton("[X]", Close);
-        header.AddChild(_titleLabel);
-        header.AddChild(_coinsLabel);
-        header.AddChild(closeBtn);
-        root.AddChild(header);
-        root.AddChild(UiTheme.MakeDivider());
+        var spacer = new Control { SizeFlagsHorizontal = SizeFlags.ExpandFill };
+        topActions.AddChild(spacer);
+        topActions.AddChild(UiTheme.MakeLabel($"{g.Profile.Coins:N0} C$", 15, UiTheme.AccentGold));
+        topActions.AddChild(MakeCloseBtn());
+        mainCol.AddChild(topActions);
 
-        _toolbar = new HBoxContainer();
-        _toolbar.AddThemeConstantOverride("separation", 8);
-        root.AddChild(_toolbar);
+        var gridPanel = UiTheme.MakePanel(UiTheme.BorderMuted, padX: 14, padY: 12, deep: true);
+        gridPanel.SizeFlagsVertical = SizeFlags.ExpandFill;
+        gridPanel.MouseFilter = MouseFilterEnum.Stop;
+
+        var gv = new VBoxContainer();
+        gv.AddThemeConstantOverride("separation", 8);
+
+        var bar = new HBoxContainer();
+        bar.AddThemeConstantOverride("separation", 10);
+        bar.AddChild(UiTheme.MakeLabel($"{g.Profile.Inventory.Count} Fish", 14, UiTheme.AccentAmber));
+        var search = MakeSearchInput("Search Fish..");
+        search.SizeFlagsHorizontal = SizeFlags.ExpandFill;
+        bar.AddChild(search);
+        gv.AddChild(bar);
 
         var scroll = new ScrollContainer
         {
             SizeFlagsVertical = SizeFlags.ExpandFill,
             HorizontalScrollMode = ScrollContainer.ScrollMode.Disabled,
         };
-        _listBox = new VBoxContainer { SizeFlagsHorizontal = SizeFlags.ExpandFill };
-        _listBox.AddThemeConstantOverride("separation", 6);
-        scroll.AddChild(_listBox);
-        root.AddChild(scroll);
+        var grid = new GridContainer { Columns = 5, SizeFlagsHorizontal = SizeFlags.ExpandFill };
+        grid.AddThemeConstantOverride("h_separation", 8);
+        grid.AddThemeConstantOverride("v_separation", 8);
 
-        _modal.AddChild(root);
-        AddChild(_modal);
+        var sorted = SortInventory(g.Profile.Inventory, g)
+            .Where(f => MatchesSearch(g.Db.Fish[f.FishId].Name))
+            .ToList();
+
+        if (sorted.Count == 0)
+        {
+            gv.AddChild(UiTheme.MakeLabel("No fish in bag yet. Cast your line from a dock or shore!", 12, UiTheme.TextMuted));
+        }
+        else
+        {
+            foreach (var item in sorted)
+            {
+                var fish = g.Db.Fish[item.FishId];
+                var rCol = UiTheme.RarityColor(fish.Rarity);
+                Color? mutTint = item.MutationId != null && g.Db.Mutations.TryGetValue(item.MutationId, out var mut)
+                    ? new Color(mut.Tint)
+                    : null;
+                string mutName = item.MutationId != null && g.Db.Mutations.TryGetValue(item.MutationId, out var m2) ? $"{m2.Name} " : "";
+
+                var tile = UiTheme.MakePanel(item.Locked ? UiTheme.BorderGold : new Color(rCol.R, rCol.G, rCol.B, 0.45f), padX: 6, padY: 6, deep: false);
+                tile.CustomMinimumSize = new Vector2(142, 134);
+                tile.MouseFilter = MouseFilterEnum.Stop;
+
+                var tv = new VBoxContainer { Alignment = BoxContainer.AlignmentMode.Center };
+                tv.AddThemeConstantOverride("separation", 2);
+
+                var topRow = new HBoxContainer();
+                var starBtn = UiTheme.MakeButton(item.Locked ? "★" : "☆", () => g.ToggleLock(item.InstanceId), accent: item.Locked, fontSize: 11, padX: 5, padY: 1);
+                topRow.AddChild(starBtn);
+                var wtLbl = UiTheme.MakeLabel($"{item.WeightKg:F2}kg", 10, UiTheme.TextMuted);
+                wtLbl.SizeFlagsHorizontal = SizeFlags.ExpandFill;
+                wtLbl.HorizontalAlignment = HorizontalAlignment.Right;
+                topRow.AddChild(wtLbl);
+                tv.AddChild(topRow);
+
+                var art = ItemArtGenerator.MakeAsciiPreview(fish.Id, new Vector2(96, 52), new Vector2(16, 8), silhouette: false, tint: mutTint);
+                art.SizeFlagsHorizontal = SizeFlags.ShrinkCenter;
+                tv.AddChild(art);
+
+                var nameLbl = UiTheme.MakeLabel($"{mutName}{fish.Name}", 11, rCol);
+                nameLbl.HorizontalAlignment = HorizontalAlignment.Center;
+                nameLbl.ClipText = true;
+                tv.AddChild(nameLbl);
+
+                var sellBtn = MakeGreenBtn($"Sell {item.Value} C$", () => g.SellFish(item.InstanceId));
+                sellBtn.Disabled = item.Locked;
+                tv.AddChild(sellBtn);
+
+                tile.AddChild(tv);
+                grid.AddChild(tile);
+            }
+        }
+
+        scroll.AddChild(grid);
+        gv.AddChild(scroll);
+        gridPanel.AddChild(gv);
+        mainCol.AddChild(gridPanel);
+        container.AddChild(mainCol);
+        _rootContainer.AddChild(container);
     }
 
-    private static HBoxContainer MakeRowContainer()
+    private IEnumerable<CaughtFish> SortInventory(IReadOnlyList<CaughtFish> list, GameSession g) => _sort switch
     {
-        var h = new HBoxContainer { Alignment = BoxContainer.AlignmentMode.Center };
-        h.AddThemeConstantOverride("separation", 8);
-        return h;
+        SortMode.Weight => list.OrderByDescending(f => f.WeightKg),
+        SortMode.Favorite => list.OrderByDescending(f => f.Locked).ThenByDescending(f => f.Value),
+        SortMode.Rarity => list.OrderByDescending(f => g.Db.Fish[f.FishId].Rarity).ThenByDescending(f => f.Value),
+        SortMode.Name => list.OrderBy(f => g.Db.Fish[f.FishId].Name),
+        _ => list.OrderByDescending(f => f.Value),
+    };
+
+    private bool MatchesZoneFilter(FishDef fish)
+    {
+        if (_zoneFilter == "All") return true;
+        string z = _zoneFilter.ToLowerInvariant();
+        return fish.Tags.Any(t => t.Equals(z, StringComparison.OrdinalIgnoreCase));
     }
 
-    private static Button MakeButton(string text, Action onClick, bool accent = false)
-        => UiTheme.MakeButton(text, onClick, accent: accent, fontSize: 12, padX: 10, padY: 5);
+    private bool MatchesSearch(string text)
+        => string.IsNullOrWhiteSpace(_searchQuery)
+        || text.Contains(_searchQuery, StringComparison.OrdinalIgnoreCase);
 
-    private static Label MakeLabel(string text, int fontSize, Color color)
-        => UiTheme.MakeLabel(text, fontSize, color);
+    private LineEdit MakeSearchInput(string placeholder)
+    {
+        var edit = new LineEdit
+        {
+            Text = _searchQuery,
+            PlaceholderText = placeholder,
+            CustomMinimumSize = new Vector2(0, 28),
+        };
+        edit.AddThemeFontOverride("font", UiTheme.MonoFont);
+        edit.AddThemeFontSizeOverride("font_size", 12);
+        edit.AddThemeStyleboxOverride("normal", UiTheme.MakeBox(UiTheme.BgDeep, UiTheme.BorderMuted, 8, 4));
+        edit.TextChanged += txt => { _searchQuery = txt; Refresh(); };
+        return edit;
+    }
+
+    private static PanelContainer MakeCenteredWindow(int w, int h)
+    {
+        var p = UiTheme.MakePanel(UiTheme.BorderMuted, padX: 16, padY: 14, deep: true);
+        p.AnchorLeft = 0.5f;
+        p.AnchorRight = 0.5f;
+        p.AnchorTop = 0.5f;
+        p.AnchorBottom = 0.5f;
+        p.OffsetLeft = -w * 0.5f;
+        p.OffsetRight = w * 0.5f;
+        p.OffsetTop = -h * 0.5f - 18f;
+        p.OffsetBottom = h * 0.5f - 18f;
+        p.MouseFilter = MouseFilterEnum.Stop;
+        return p;
+    }
+
+    private static Button MakeSquareCard(int w, int h, Color border, Action onClick)
+    {
+        var b = new Button { CustomMinimumSize = new Vector2(w, h), FocusMode = FocusModeEnum.None };
+        b.AddThemeStyleboxOverride("normal", UiTheme.MakeBox(UiTheme.BgCard, border, 6, 6));
+        b.AddThemeStyleboxOverride("hover", UiTheme.MakeBox(UiTheme.BgSlotHover, UiTheme.BorderAccent, 6, 6));
+        b.Pressed += () => { AudioManager.Instance?.PlaySfx("ui_click", -6f); onClick(); };
+        return b;
+    }
+
+    private static Button MakeTabBtn(string text, bool active, Color border, Action onClick)
+    {
+        var b = new Button { Text = $"  {text}  ", FocusMode = FocusModeEnum.None };
+        b.AddThemeFontOverride("font", UiTheme.MonoFont);
+        b.AddThemeFontSizeOverride("font_size", 13);
+        b.AddThemeColorOverride("font_color", active ? Colors.White : border);
+        b.AddThemeStyleboxOverride("normal", UiTheme.MakeBox(active ? UiTheme.BgSlotActive : UiTheme.BgDeep, border, 10, 5, active ? 2 : 1));
+        b.AddThemeStyleboxOverride("hover", UiTheme.MakeBox(UiTheme.BgSlotHover, border, 10, 5, 2));
+        b.Pressed += () => { AudioManager.Instance?.PlaySfx("ui_click", -6f); onClick(); };
+        return b;
+    }
+
+    private static Button MakeGreenBtn(string text, Action onClick)
+    {
+        var b = new Button { Text = text, FocusMode = FocusModeEnum.None };
+        b.AddThemeFontOverride("font", UiTheme.MonoFont);
+        b.AddThemeFontSizeOverride("font_size", 11);
+        b.AddThemeColorOverride("font_color", UiTheme.AccentMint);
+        b.AddThemeColorOverride("font_hover_color", Colors.White);
+        b.AddThemeStyleboxOverride("normal", UiTheme.MakeBox(new Color("0a1f1a", 0.92f), UiTheme.AccentMint, 8, 4));
+        b.AddThemeStyleboxOverride("hover", UiTheme.MakeBox(new Color("13382e", 0.95f), UiTheme.AccentMint, 8, 4));
+        b.Pressed += () => { AudioManager.Instance?.PlaySfx("ui_click", -6f); onClick(); };
+        return b;
+    }
+
+    private Button MakeCloseBtn()
+    {
+        var b = new Button { Text = " X ", FocusMode = FocusModeEnum.None };
+        b.AddThemeFontOverride("font", UiTheme.MonoFont);
+        b.AddThemeFontSizeOverride("font_size", 13);
+        b.AddThemeColorOverride("font_color", UiTheme.AccentCoral);
+        b.AddThemeStyleboxOverride("normal", UiTheme.MakeBox(new Color("240b10", 0.92f), UiTheme.AccentCoral, 8, 4));
+        b.AddThemeStyleboxOverride("hover", UiTheme.MakeBox(new Color("3d121a", 0.96f), UiTheme.AccentCoral, 8, 4));
+        b.Pressed += () => { AudioManager.Instance?.PlaySfx("ui_click", -6f); Close(); };
+        return b;
+    }
+
+    private static string FormatModifiers(Modifier[] mods)
+    {
+        if (mods.Length == 0) return "";
+        return string.Join("\n", mods.Select(m =>
+        {
+            string val = m.Type == ModifierType.Flat ? $"+{m.Value:F0}" : $"+{m.Value:F0}%";
+            string cond = m.Condition?.TimeOfDay is not null ? $" ({m.Condition.TimeOfDay})"
+                : m.Condition?.Weather is not null ? $" ({m.Condition.Weather})"
+                : m.Condition?.Zone is not null ? $" ({m.Condition.Zone})" : "";
+            return $"{m.Stat}: {val}{cond}";
+        }));
+    }
 
     private static void ClearChildren(Node parent)
     {
         foreach (Node c in parent.GetChildren())
             c.QueueFree();
     }
-
-    private static Color RarityColor(Rarity r) => r switch
-    {
-        Rarity.Common => new Color("dce4f2"),
-        Rarity.Uncommon => new Color("7ce8a0"),
-        Rarity.Rare => new Color("6fd3ff"),
-        Rarity.Epic => new Color("c58aff"),
-        Rarity.Legendary => new Color("ffd166"),
-        _ => Colors.White,
-    };
 
     private void ParseCliMenu()
     {
