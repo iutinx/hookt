@@ -46,8 +46,9 @@ public partial class FishingController : Node3D
     private UI.TitlePauseOverlay? _titlePause;
 
     // 3D FX visuals on GlyphTag.FxLayer
-    private MeshInstance3D _aimMarker = null!;
-    private StandardMaterial3D _aimMat = null!;
+    private const int AimGlyphCount = 11; // 10 ring glyphs + 1 center '+' glyph
+    private MultiMeshInstance3D _aimMarker = null!;
+    private MultiMesh _aimMm = null!;
     private Node3D _bobber = null!;
     private ImmediateMesh _lineMesh = null!;
     private MeshInstance3D _lineNode = null!;
@@ -217,12 +218,7 @@ public partial class FishingController : Node3D
 
             _castTarget = clamped;
             _aimMarker.Visible = true;
-            _aimMarker.GlobalPosition = new Vector3(clamped.X, IslandGeometry.WaterY + 0.06f, clamped.Z);
-            float pulse = 1.0f + Mathf.Sin(_bobPhase * 5.0f) * 0.08f;
-            _aimMarker.Scale = new Vector3(pulse, 1f, pulse);
-            _aimMat.AlbedoColor = State == FishingState.Charging
-                ? (Charge >= 0.6f ? new Color("7ce8ff", 0.95f) : new Color("8be0a4", 0.90f))
-                : new Color("7ce8ff", 0.68f);
+            UpdateAimReticle(clamped);
             if (State == FishingState.Charging)
                 _player.FacePoint(clamped);
         }
@@ -449,19 +445,23 @@ public partial class FishingController : Node3D
 
     private void BuildVisuals()
     {
-        // Water aim reticle (cyan flat ring/disc on FX layer).
-        _aimMat = new StandardMaterial3D
+        // ASCII water aim reticle (rotating ring of '~'/'-' glyphs + center '+' on FX layer).
+        var aimMat = new ShaderMaterial { Shader = GD.Load<Shader>("res://render/shaders/fx_glyph.gdshader") };
+        aimMat.SetShaderParameter("atlas", GD.Load<Texture2D>("res://render/glyph_atlas.png"));
+        _aimMm = new MultiMesh
         {
-            ShadingMode = BaseMaterial3D.ShadingModeEnum.Unshaded,
-            AlbedoColor = new Color("7ce8ff", 0.7f),
-            Transparency = BaseMaterial3D.TransparencyEnum.Alpha,
+            TransformFormat = MultiMesh.TransformFormatEnum.Transform3D,
+            UseColors = true,
+            UseCustomData = true,
+            Mesh = new QuadMesh { Size = new Vector2(0.32f, 0.46f), Material = aimMat },
+            InstanceCount = AimGlyphCount,
         };
-        _aimMarker = new MeshInstance3D
+        _aimMarker = new MultiMeshInstance3D
         {
             Name = "AimMarker",
-            Mesh = new TorusMesh { InnerRadius = 0.28f, OuterRadius = 0.42f, Rings = 16, RingSegments = 8 },
-            MaterialOverride = _aimMat,
+            Multimesh = _aimMm,
             Layers = GlyphTag.FxLayer,
+            CastShadow = GeometryInstance3D.ShadowCastingSetting.Off,
             Visible = false,
         };
         AddChild(_aimMarker);
@@ -510,6 +510,38 @@ public partial class FishingController : Node3D
             Visible = false,
         };
         AddChild(_lineNode);
+    }
+
+    private void UpdateAimReticle(Vector3 center)
+    {
+        bool charging = State == FishingState.Charging;
+        string zone = ProjectedZone;
+        Color col = charging
+            ? (zone == "DEEP" ? new Color("7ce8ff", 0.95f) : zone == "COVE" ? new Color("64f0d8", 0.95f) : new Color("8be0a4", 0.92f))
+            : new Color("7ce8ff", 0.75f);
+
+        float rotSpeed = charging ? 1.8f : 0.7f;
+        float radius = (charging ? Mathf.Lerp(0.46f, 0.68f, Charge) : 0.56f) + Mathf.Sin(_bobPhase * 5.0f) * 0.04f;
+        float y = MapQuery.WaterY + 0.06f;
+        var flat = Basis.FromEuler(new Vector3(-Mathf.Pi * 0.5f, Mathf.DegToRad(45f), 0f));
+
+        // 10 ASCII glyphs arranged around the cast target ring.
+        const int ringCount = AimGlyphCount - 1;
+        for (int i = 0; i < ringCount; i++)
+        {
+            float a = (i / (float)ringCount) * Mathf.Tau + _bobPhase * rotSpeed;
+            var pos = new Vector3(center.X + Mathf.Cos(a) * radius, y, center.Z + Mathf.Sin(a) * radius);
+            _aimMm.SetInstanceTransform(i, new Transform3D(flat, pos));
+            _aimMm.SetInstanceColor(i, col);
+            // Row 3 (water): col 4='~', col 3='-'
+            _aimMm.SetInstanceCustomData(i, new Color(i % 2 == 0 ? 4f : 3f, 3f, 0f, 0f));
+        }
+
+        // Center '+' glyph (row 0: " .:-=+*xoO0#M&@$" -> col 5 = '+').
+        float centerScale = 0.95f + Mathf.Sin(_bobPhase * 7.0f) * 0.12f;
+        _aimMm.SetInstanceTransform(ringCount, new Transform3D(flat.Scaled(Vector3.One * centerScale), new Vector3(center.X, y + 0.01f, center.Z)));
+        _aimMm.SetInstanceColor(ringCount, new Color(col.R, col.G, col.B, 1.0f));
+        _aimMm.SetInstanceCustomData(ringCount, new Color(5f, 0f, 0f, 0f));
     }
 
     private void UpdateLineMesh()
