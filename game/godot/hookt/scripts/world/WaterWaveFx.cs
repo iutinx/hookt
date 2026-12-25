@@ -20,6 +20,7 @@ public partial class WaterWaveFx : Node3D
     [Export] public int GlyphsPerRibbon = 7;
     [Export] public int SurfCount = 56;
     [Export] public int GlintCount = 30;
+    [Export] public int WhitecapParticleCount = 200;
     [Export] public float SwellSpeed = 1.65f;
 
     private IsoCamera? _iso;
@@ -29,6 +30,7 @@ public partial class WaterWaveFx : Node3D
     private MultiMesh _ribbonMm = null!;
     private MultiMesh _surfMm = null!;
     private MultiMesh _glintMm = null!;
+    private MultiMesh _whitecapMm = null!;
 
     private struct WaveRibbon
     {
@@ -48,9 +50,19 @@ public partial class WaterWaveFx : Node3D
         public float Life, Rate, Scale;
     }
 
+    private struct WhitecapParticle
+    {
+        public Vector3 Pos, Vel;
+        public float Life, Rate, Scale, Col, Row;
+        public bool Active;
+    }
+
     private WaveRibbon[] _ribbons = [];
     private SurfParticle[] _surf = [];
     private WaterGlint[] _glints = [];
+    private WhitecapParticle[] _whitecaps = [];
+    private int _whitecapCursor;
+    private float _whitecapEmitAccum;
     private readonly Random _rng = new(707);
     private float _time;
 
@@ -61,9 +73,11 @@ public partial class WaterWaveFx : Node3D
     public override void _Ready()
     {
         AddToGroup("water_wave_fx");
-        BuildRibbons();
-        BuildSurf();
-        BuildGlints();
+        Vector3 initialCenter = MapQuery.Instance?.SpawnPosition ?? Vector3.Zero;
+        BuildRibbons(initialCenter);
+        BuildSurf(initialCenter);
+        BuildGlints(initialCenter);
+        BuildWhitecaps();
     }
 
     public override void _Process(double delta)
@@ -81,9 +95,10 @@ public partial class WaterWaveFx : Node3D
         UpdateRibbons(dt, day, wind, camCenter);
         UpdateSurf(dt, day, wind, camCenter);
         UpdateGlints(dt, day, camCenter);
+        UpdateWhitecaps(dt, day, wind, camCenter);
     }
 
-    private void BuildRibbons()
+    private void BuildRibbons(Vector3 initialCenter)
     {
         var mat = MakeFxGlyphMaterial();
         int total = WaveRibbonCount * GlyphsPerRibbon;
@@ -97,7 +112,7 @@ public partial class WaterWaveFx : Node3D
         };
         _ribbons = new WaveRibbon[WaveRibbonCount];
         for (int i = 0; i < WaveRibbonCount; i++)
-            ResetRibbon(ref _ribbons[i], Vector3.Zero, prewarm: true);
+            ResetRibbon(ref _ribbons[i], initialCenter, prewarm: true);
 
         AddChild(new MultiMeshInstance3D
         {
@@ -186,7 +201,7 @@ public partial class WaterWaveFx : Node3D
         }
     }
 
-    private void BuildSurf()
+    private void BuildSurf(Vector3 initialCenter)
     {
         var mat = MakeFxGlyphMaterial();
         _surfMm = new MultiMesh
@@ -199,7 +214,7 @@ public partial class WaterWaveFx : Node3D
         };
         _surf = new SurfParticle[SurfCount];
         for (int i = 0; i < SurfCount; i++)
-            ResetSurf(ref _surf[i], Vector3.Zero, prewarm: true);
+            ResetSurf(ref _surf[i], initialCenter, prewarm: true);
 
         AddChild(new MultiMeshInstance3D
         {
@@ -291,7 +306,7 @@ public partial class WaterWaveFx : Node3D
         }
     }
 
-    private void BuildGlints()
+    private void BuildGlints(Vector3 initialCenter)
     {
         var mat = MakeFxGlyphMaterial();
         _glintMm = new MultiMesh
@@ -304,7 +319,7 @@ public partial class WaterWaveFx : Node3D
         };
         _glints = new WaterGlint[GlintCount];
         for (int i = 0; i < GlintCount; i++)
-            ResetGlint(ref _glints[i], Vector3.Zero, prewarm: true);
+            ResetGlint(ref _glints[i], initialCenter, prewarm: true);
 
         AddChild(new MultiMeshInstance3D
         {
@@ -358,6 +373,125 @@ public partial class WaterWaveFx : Node3D
             // Row 0: col 5='+', col 6='*', col 1='.'
             float col = twinkle > 0.65f ? 6f : twinkle > 0.30f ? 5f : 1f;
             _glintMm.SetInstanceCustomData(i, new Color(col, 0f, 1f, 0f));
+        }
+    }
+
+    private void BuildWhitecaps()
+    {
+        var mat = MakeFxGlyphMaterial();
+        _whitecapMm = new MultiMesh
+        {
+            TransformFormat = MultiMesh.TransformFormatEnum.Transform3D,
+            UseColors = true,
+            UseCustomData = true,
+            Mesh = new QuadMesh { Size = new Vector2(0.26f, 0.36f), Material = mat },
+            InstanceCount = WhitecapParticleCount,
+        };
+        _whitecaps = new WhitecapParticle[WhitecapParticleCount];
+        var hidden = new Transform3D(Basis.FromScale(Vector3.Zero), Vector3.Zero);
+        for (int i = 0; i < WhitecapParticleCount; i++)
+        {
+            _whitecapMm.SetInstanceTransform(i, hidden);
+            _whitecapMm.SetInstanceColor(i, Colors.Transparent);
+        }
+
+        AddChild(new MultiMeshInstance3D
+        {
+            Name = "AsciiWhitecapParticles",
+            Multimesh = _whitecapMm,
+            Layers = GlyphTag.FxLayer,
+            CastShadow = GeometryInstance3D.ShadowCastingSetting.Off,
+        });
+    }
+
+    private void UpdateWhitecaps(float dt, float day, float wind, Vector3 center)
+    {
+        // Shed white-ish breaking seafoam particles along active wave crests.
+        // Row 7: 4='*', 2='\''; Row 2: 11='o'; Row 3: 5='≈', 4='~', 1='.'
+        (float col, float row)[] foamGlyphs = [(4f, 7f), (11f, 2f), (5f, 3f), (4f, 3f), (2f, 7f), (1f, 3f)];
+
+        _whitecapEmitAccum += dt * (55f * wind);
+        int emitCount = (int)_whitecapEmitAccum;
+        _whitecapEmitAccum -= emitCount;
+
+        for (int e = 0; e < emitCount; e++)
+        {
+            // Pick a ribbon currently near its cresting peak and shed foam along its arc.
+            ref var r = ref _ribbons[_rng.Next(_ribbons.Length)];
+            float env = Mathf.Sin(Mathf.Clamp(r.Life, 0f, 1f) * Mathf.Pi);
+            if (env < 0.35f) continue;
+
+            float u = ((float)_rng.NextDouble() * 2f - 1f) * 0.85f;
+            float bow = (1f - u * u) * r.Curvature;
+            Vector3 spawn = r.Pos + SwellPerp * (u * r.Width * 0.5f) + SwellDir * bow;
+            spawn.Y = MapQuery.WaterY + 0.05f;
+            if (!IslandGeometry.IsOverWater(spawn.X, spawn.Z)) continue;
+
+            var g = foamGlyphs[_rng.Next(foamGlyphs.Length)];
+            ref var p = ref _whitecaps[_whitecapCursor];
+            _whitecapCursor = (_whitecapCursor + 1) % _whitecaps.Length;
+            p.Active = true;
+            p.Pos = spawn;
+            // Small frothy hop upward + gentle tumble behind the moving wave crest.
+            float sideJitter = ((float)_rng.NextDouble() - 0.5f) * 0.7f;
+            p.Vel = SwellDir * (r.Speed * (0.25f + (float)_rng.NextDouble() * 0.45f))
+                + SwellPerp * sideJitter
+                + new Vector3(0f, 0.75f + (float)_rng.NextDouble() * 1.15f, 0f);
+            p.Life = 1.0f;
+            p.Rate = 0.95f + (float)_rng.NextDouble() * 0.75f;
+            p.Scale = 0.62f + (float)_rng.NextDouble() * 0.52f;
+            p.Col = g.col;
+            p.Row = g.row;
+        }
+
+        var hidden = new Transform3D(Basis.FromScale(Vector3.Zero), Vector3.Zero);
+        float waterY = MapQuery.WaterY + 0.04f;
+        // Crisp white-ish seafoam tint (cool silver-white at night, pure bright white-cyan by day).
+        Color peakWhite = new Color(0.90f, 0.96f, 1.0f).Lerp(new Color(0.98f, 1.0f, 1.0f), day);
+        Color fadeFoam = new Color(0.68f, 0.85f, 0.98f).Lerp(new Color(0.84f, 0.94f, 0.99f), day);
+
+        for (int i = 0; i < WhitecapParticleCount; i++)
+        {
+            ref var p = ref _whitecaps[i];
+            if (!p.Active) continue;
+
+            p.Life -= dt * p.Rate;
+            if (p.Life <= 0f || p.Pos.DistanceSquaredTo(center) > 32f * 32f)
+            {
+                p.Active = false;
+                _whitecapMm.SetInstanceTransform(i, hidden);
+                _whitecapMm.SetInstanceColor(i, Colors.Transparent);
+                continue;
+            }
+
+            p.Vel.Y -= 5.2f * dt; // light frothy arc
+            p.Pos += p.Vel * dt;
+            if (p.Pos.Y < waterY)
+            {
+                p.Pos.Y = waterY;
+                p.Vel.Y = 0f;
+                p.Vel.X *= Mathf.Max(0f, 1f - 2.4f * dt);
+                p.Vel.Z *= Mathf.Max(0f, 1f - 2.4f * dt);
+            }
+
+            if (!IslandGeometry.IsOverWater(p.Pos.X, p.Pos.Z))
+            {
+                p.Active = false;
+                _whitecapMm.SetInstanceTransform(i, hidden);
+                _whitecapMm.SetInstanceColor(i, Colors.Transparent);
+                continue;
+            }
+
+            float s = p.Scale * (0.50f + 0.60f * p.Life);
+            _whitecapMm.SetInstanceTransform(i, new Transform3D(Basis.FromScale(Vector3.One * s), p.Pos));
+            Color col = fadeFoam.Lerp(peakWhite, p.Life);
+            col.A = Mathf.Min(1f, p.Life * 1.35f) * Mathf.Lerp(0.78f, 0.92f, day);
+            _whitecapMm.SetInstanceColor(i, col);
+
+            // Settle into tiny '.' foam bubble as particle fades out.
+            float gCol = p.Life > 0.30f ? p.Col : 1f;
+            float gRow = p.Life > 0.30f ? p.Row : 3f;
+            _whitecapMm.SetInstanceCustomData(i, new Color(gCol, gRow, 1f, 0f));
         }
     }
 
