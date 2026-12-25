@@ -28,6 +28,7 @@ public partial class FishingController : Node3D
     public float BarPos { get; private set; } = 0.35f;
     public float BarWidth { get; private set; } = 0.24f;
     public float FishPos { get; private set; } = 0.5f;
+    public float FishVelocity => _fishVel;
     public float Progress { get; private set; } = 0.25f;
     public bool IsOverlapping => Mathf.Abs(FishPos - BarPos) <= BarWidth * 0.5f;
 

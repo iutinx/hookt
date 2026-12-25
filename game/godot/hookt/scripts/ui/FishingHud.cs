@@ -1,4 +1,5 @@
 #nullable enable
+using System;
 using System.Collections.Generic;
 using Godot;
 using Hookt.Core.Stats;
@@ -7,10 +8,13 @@ using Hookt.Gameplay;
 namespace Hookt.UI;
 
 /// <summary>
-/// Crisp monospace ASCII HUD drawn over the renderer & post-processing layers:
-///  - Compact top-left status strip (time, weather, coins, equipped rod & bait)
-///  - Contextual prompts, cast charge bar, Fisch-style reel bar, and catch reveal card
-///    positioned cleanly above the bottom 1-9 Hotbar.
+/// Thematic Nautical ASCII Field-Journal HUD:
+///  - Top-left Tide & Tackle panel with warm lantern-amber & sea-glass teal accents
+///  - Top-center fading Landmark banner
+///  - Thematic ASCII Cast Power gauge with deep-zone threshold marker
+///  - Redesigned Rod Reel Minigame: spinning ASCII reel spool, hooked-fish dark silhouette
+///    preview, wave-textured catch track with directional fish sprite, and segmented ASCII gauge
+///  - Full multi-line ASCII Portrait Catch Reveal card
 /// </summary>
 public partial class FishingHud : Control
 {
@@ -19,11 +23,14 @@ public partial class FishingHud : Control
     private Render.AsciiView? _view;
     private TitlePauseOverlay? _titlePause;
     private float _uiTime;
+    private float _reelSpin;
     private float _revealAnim;
     private FishingState _lastState = FishingState.Idle;
     private string _currentLandmark = "";
     private float _landmarkTimer;
+    private bool _fishFacingRight = true;
 
+    private Label _statusHeader = null!;
     private Label _statusLine1 = null!;
     private Label _statusLine2 = null!;
     private Label _landmarkLabel = null!;
@@ -31,23 +38,32 @@ public partial class FishingHud : Control
     private Label _prompt = null!;
     private Label _toast = null!;
 
+    // Thematic ASCII Cast Charge panel
     private PanelContainer _chargePanel = null!;
-    private ColorRect _chargeFill = null!;
-    private Label _chargeLabel = null!;
+    private Label _chargeHeader = null!;
+    private Label _chargeBarAscii = null!;
 
+    // Redesigned Thematic Rod Reel Minigame
     private PanelContainer _reelPanel = null!;
+    private Label _reelSilhouette = null!;
+    private Label _reelTopRow = null!;
+    private Label _reelWaveBg = null!;
     private ColorRect _reelZone = null!;
+    private Label _reelZoneCapL = null!;
+    private Label _reelZoneCapR = null!;
     private Label _reelFish = null!;
-    private ColorRect _reelProgress = null!;
-    private Label _reelHeader = null!;
+    private Label _reelProgressAscii = null!;
 
+    // Full Multi-line Portrait Catch Reveal Card
     private PanelContainer _revealCard = null!;
+    private Label _revealBadge = null!;
     private Label _revealArt = null!;
     private Label _revealTitle = null!;
     private Label _revealMeta = null!;
 
-    private const float ReelBarPixelWidth = 420f;
-    private const float HotbarClearance = 88f;
+    private const float ReelTrackWidth = 460f;
+    private const float HotbarClearance = 92f;
+    private static readonly string[] SpoolFrames = ["[/]", "[-]", "[\\]", "[|]"];
 
     public override void _Ready()
     {
@@ -80,6 +96,27 @@ public partial class FishingHud : Control
         UpdateStatePanels(dt);
     }
 
+    private void UpdateTopLeft()
+    {
+        var g = GameSession.Instance;
+        var ctx = g.CurrentContext();
+        string todIcon = ctx.TimeOfDay switch
+        {
+            TimeOfDay.Day => "☀",
+            TimeOfDay.Dawn => "◐",
+            TimeOfDay.Dusk => "◑",
+            _ => "☾",
+        };
+        string weatherIcon = ctx.Weather == Weather.Rain ? "/// RAIN" : "≈≈ CLEAR";
+        string baitText = g.CurrentBait is not null
+            ? $"{g.CurrentBait.Name} x{g.Profile.BaitCounts.GetValueOrDefault(g.CurrentBait.Id)}"
+            : "none";
+
+        _statusHeader.Text = $"╔═ {todIcon} {ctx.TimeOfDay?.ToString().ToUpperInvariant(),-5} · {weatherIcon,-8} ═╗";
+        _statusLine1.Text = $"  COINS: {g.Profile.Coins}c   ·   BAG: {g.Profile.Inventory.Count}";
+        _statusLine2.Text = $"  ROD: {g.CurrentRod.Name}  |  BAIT: {baitText}";
+    }
+
     private void UpdateLandmark(float dt)
     {
         if (_player != null)
@@ -97,7 +134,7 @@ public partial class FishingHud : Control
             if (area != _currentLandmark)
             {
                 _currentLandmark = area;
-                _landmarkLabel.Text = $"—  {area}  —";
+                _landmarkLabel.Text = $"≈  {area}  ≈";
                 _landmarkTimer = 2.6f;
             }
         }
@@ -113,26 +150,6 @@ public partial class FishingHud : Control
         {
             _landmarkLabel.Visible = false;
         }
-    }
-
-    private void UpdateTopLeft()
-    {
-        var g = GameSession.Instance;
-        var ctx = g.CurrentContext();
-        string todIcon = ctx.TimeOfDay switch
-        {
-            TimeOfDay.Day => "*",
-            TimeOfDay.Dawn => "~",
-            TimeOfDay.Dusk => "~",
-            _ => ")",
-        };
-        string weatherIcon = ctx.Weather == Weather.Rain ? "//" : "·";
-        string baitText = g.CurrentBait is not null
-            ? $"{g.CurrentBait.Name} x{g.Profile.BaitCounts.GetValueOrDefault(g.CurrentBait.Id)}"
-            : "None";
-
-        _statusLine1.Text = $"{todIcon} {ctx.TimeOfDay?.ToString().ToUpperInvariant()}   {weatherIcon} {ctx.Weather?.ToString().ToUpperInvariant()}   |   {g.Profile.Coins}c";
-        _statusLine2.Text = $"/| {g.CurrentRod.Name}   ·   Bait: {baitText}";
     }
 
     private void UpdatePerfOverlay()
@@ -154,7 +171,7 @@ public partial class FishingHud : Control
         _lastState = st;
 
         _toast.Visible = !string.IsNullOrEmpty(_fishing.StatusToast);
-        _toast.Text = _fishing.StatusToast;
+        _toast.Text = $"· {_fishing.StatusToast} ·";
 
         _chargePanel.Visible = st == FishingState.Charging;
         _reelPanel.Visible = st == FishingState.Reeling;
@@ -164,22 +181,23 @@ public partial class FishingHud : Control
         {
             _prompt.Visible = true;
             _prompt.Text = _fishing.CanCastNow
-                ? "[ Hold Left Click over water to cast ]"
+                ? "≈  [ Hold Left Click over water to cast ]  ≈"
                 : "Walk to shore, dock, or cliff edge and aim over water";
             _prompt.Modulate = _fishing.CanCastNow ? UiTheme.AccentCyan : UiTheme.TextMuted;
         }
         else if (st == FishingState.Waiting)
         {
             _prompt.Visible = true;
-            _prompt.Text = "Waiting for a bite...  [Esc cancel]";
+            int dots = (int)(_uiTime * 2.2f) % 4;
+            _prompt.Text = $"≈  Line cast{new string('.', dots),-3}  [Esc reel back]";
             _prompt.Modulate = UiTheme.TextSecondary;
         }
         else if (st == FishingState.Biting)
         {
             _prompt.Visible = true;
-            _prompt.Text = "!!!  BITE — CLICK TO HOOK  !!!";
-            float flash = 0.5f + 0.5f * Mathf.Sin(_uiTime * 18f);
-            _prompt.Modulate = UiTheme.AccentGold.Lerp(new Color("fff6d6"), flash);
+            _prompt.Text = "╔══  !!!  BITE ON THE LINE — CLICK TO HOOK  !!!  ══╗";
+            float flash = 0.5f + 0.5f * Mathf.Sin(_uiTime * 20f);
+            _prompt.Modulate = UiTheme.AccentAmber.Lerp(new Color("fff8dc"), flash);
         }
         else
         {
@@ -188,26 +206,62 @@ public partial class FishingHud : Control
 
         if (st == FishingState.Charging)
         {
-            _chargeFill.Size = new Vector2(260f * _fishing.Charge, 12f);
             string zone = _fishing.ProjectedZone;
-            _chargeFill.Color = zone == "DEEP" ? UiTheme.AccentCyan : zone == "COVE" ? new Color("64f0d8") : UiTheme.AccentMint;
-            _chargeLabel.Text = $"CAST {Mathf.RoundToInt(_fishing.Charge * 100),3}%   [{zone}]";
+            Color zCol = zone == "DEEP" ? UiTheme.AccentCyan : zone == "COVE" ? new Color("64f0d8") : UiTheme.AccentMint;
+            int totalSegs = 24;
+            int filled = Mathf.Clamp(Mathf.RoundToInt(_fishing.Charge * totalSegs), 0, totalSegs);
+            string bar = "[" + new string('█', filled) + new string('░', totalSegs - filled) + "]";
+            _chargeHeader.Text = $"╔═ CAST POWER {Mathf.RoundToInt(_fishing.Charge * 100),3}%   ·   ZONE: {zone} ═╗";
+            _chargeBarAscii.Text = $"{bar}";
+            _chargeBarAscii.AddThemeColorOverride("font_color", zCol);
         }
         else if (st == FishingState.Reeling)
         {
-            float zoneW = ReelBarPixelWidth * _fishing.BarWidth;
-            float zoneX = ReelBarPixelWidth * _fishing.BarPos - zoneW * 0.5f;
-            _reelZone.Position = new Vector2(zoneX, 3f);
-            _reelZone.Size = new Vector2(zoneW, 24f);
-            _reelZone.Color = _fishing.IsOverlapping ? new Color("7ce8ff", 0.85f) : new Color("c8d2e6", 0.45f);
+            bool overlap = _fishing.IsOverlapping;
+            _reelSpin += dt * (overlap ? 16f : 6f);
+            string spool = SpoolFrames[(int)_reelSpin % SpoolFrames.Length];
+            string tensionState = overlap ? "REELING!" : "HOLD LMB";
 
-            float fishX = ReelBarPixelWidth * _fishing.FishPos - 18f;
-            _reelFish.Position = new Vector2(fishX, 2f);
-            _reelProgress.Size = new Vector2(ReelBarPixelWidth * _fishing.Progress, 8f);
-            _reelProgress.Color = _fishing.IsOverlapping ? UiTheme.AccentMint : UiTheme.AccentCoral;
-            _reelHeader.Text = _fishing.IsOverlapping
-                ? "HOLD LMB — REELING IN!"
-                : "HOLD LMB TO KEEP FISH INSIDE ZONE";
+            // Show dark silhouette of the hooked species so player recognizes what's on the line!
+            if (_fishing.ActiveCatch is { } hooked)
+            {
+                _reelSilhouette.Text = FishArt.GetSilhouette(hooked.Fish.Id);
+                _reelSilhouette.AddThemeColorOverride("font_color", overlap ? new Color("3c6e82") : new Color("22364d"));
+                if (Mathf.Abs(_fishing.FishVelocity) > 0.06f)
+                    _fishFacingRight = _fishing.FishVelocity > 0f;
+                _reelFish.Text = FishArt.GetSwimSprite(hooked.Fish.Id, _fishFacingRight);
+            }
+
+            _reelTopRow.Text = $"{spool}  REELING   ·   {tensionState,-10}   ·   {Mathf.RoundToInt(_fishing.Progress * 100),3}%";
+            _reelTopRow.AddThemeColorOverride("font_color", overlap ? UiTheme.AccentCyan : UiTheme.AccentAmber);
+
+            // Animated ASCII water wave backdrop inside the reel track.
+            int waveShift = (int)(_uiTime * 8f) % 4;
+            _reelWaveBg.Text = BuildWaveStrip(waveShift, 52);
+
+            float zoneW = ReelTrackWidth * _fishing.BarWidth;
+            float zoneX = ReelTrackWidth * _fishing.BarPos - zoneW * 0.5f;
+            _reelZone.Position = new Vector2(zoneX, 3f);
+            _reelZone.Size = new Vector2(zoneW, 28f);
+            _reelZone.Color = overlap ? new Color("4be0c8", 0.36f) : new Color("9db6d4", 0.16f);
+
+            _reelZoneCapL.Position = new Vector2(zoneX - 2f, 5f);
+            _reelZoneCapR.Position = new Vector2(zoneX + zoneW - 8f, 5f);
+            Color capCol = overlap ? UiTheme.AccentCyan : UiTheme.TextMuted;
+            _reelZoneCapL.AddThemeColorOverride("font_color", capCol);
+            _reelZoneCapR.AddThemeColorOverride("font_color", capCol);
+
+            float fishX = Mathf.Clamp(ReelTrackWidth * _fishing.FishPos - 26f, 0f, ReelTrackWidth - 52f);
+            _reelFish.Position = new Vector2(fishX, 6f);
+            _reelFish.AddThemeColorOverride("font_color", overlap ? UiTheme.AccentGold : UiTheme.AccentCoral);
+
+            // Segmented ASCII Catch Progress gauge
+            int segs = 34;
+            int fill = Mathf.Clamp(Mathf.RoundToInt(_fishing.Progress * segs), 0, segs);
+            _reelProgressAscii.Text = $"CATCH  [{new string('█', fill)}{new string('░', segs - fill)}]";
+            Color pCol = _fishing.Progress > 0.78f ? UiTheme.AccentGold
+                : overlap ? UiTheme.AccentMint : UiTheme.AccentCoral;
+            _reelProgressAscii.AddThemeColorOverride("font_color", pCol);
         }
         else if (st == FishingState.Reveal && _fishing.ActiveCatch is { } c)
         {
@@ -215,20 +269,35 @@ public partial class FishingHud : Control
             float ease = 1f - Mathf.Pow(1f - _revealAnim, 3f);
             _revealCard.Modulate = new Color(1f, 1f, 1f, ease);
             float slide = (1f - ease) * 16f;
-            _revealCard.OffsetTop = -(HotbarClearance + 132f) + slide;
-            _revealCard.OffsetBottom = -(HotbarClearance + 12f) + slide;
+            _revealCard.OffsetTop = -(HotbarClearance + 206f) + slide;
+            _revealCard.OffsetBottom = -(HotbarClearance + 14f) + slide;
 
             var rCol = UiTheme.RarityColor(c.Fish.Rarity);
-            _revealCard.AddThemeStyleboxOverride("panel", UiTheme.MakeBox(UiTheme.BgDeep, rCol, padX: 18, padY: 12));
+            _revealCard.AddThemeStyleboxOverride("panel", UiTheme.MakeBox(UiTheme.BgDeep, rCol, padX: 20, padY: 14, borderW: 2));
+
+            string stamp = _fishing.LastIsNewSpecies ? "★ NEW SPECIES DISCOVERED ★"
+                : _fishing.LastIsNewRecord ? "★ NEW WEIGHT RECORD ★"
+                : UiTheme.RarityTag(c.Fish.Rarity);
+            _revealBadge.Text = $"══  {stamp}  ══";
+            _revealBadge.AddThemeColorOverride("font_color", _fishing.LastIsNewSpecies || _fishing.LastIsNewRecord ? UiTheme.AccentGold : rCol);
+
+            _revealArt.Text = FishArt.GetPortrait(c.Fish.Id);
+            _revealArt.AddThemeColorOverride("font_color", new Color(c.Mutation?.Tint ?? c.Fish.Glyph.Color));
 
             string mutPrefix = c.Mutation is not null ? $"{c.Mutation.Name} " : "";
-            string badges = (_fishing.LastIsNewSpecies ? " [NEW!]" : "") + (_fishing.LastIsNewRecord && !_fishing.LastIsNewSpecies ? " [RECORD!]" : "");
-            _revealArt.Text = c.Fish.Glyph.Char;
-            _revealArt.Modulate = new Color(c.Mutation?.Tint ?? c.Fish.Glyph.Color);
-            _revealTitle.Text = $"{mutPrefix}{c.Fish.Name}{badges}";
-            _revealTitle.Modulate = rCol;
-            _revealMeta.Text = $"{c.Fish.Rarity.ToString().ToUpperInvariant()}  ·  {c.WeightKg:F2} kg  ·  +{c.Value}c";
+            _revealTitle.Text = $"{mutPrefix}{c.Fish.Name}";
+            _revealTitle.AddThemeColorOverride("font_color", rCol);
+            _revealMeta.Text = $"{c.WeightKg:F2} kg   ·   +{c.Value} coins   ·   [Click to continue]";
         }
+    }
+
+    private static string BuildWaveStrip(int shift, int len)
+    {
+        const string pat = "~ ≈ ~ - ";
+        var chars = new char[len];
+        for (int i = 0; i < len; i++)
+            chars[i] = pat[(i + shift) % pat.Length];
+        return new string(chars);
     }
 
     private void BuildTopLeft()
@@ -237,8 +306,10 @@ public partial class FishingHud : Control
         panel.Position = new Vector2(14, 14);
         var v = new VBoxContainer();
         v.AddThemeConstantOverride("separation", 3);
-        _statusLine1 = UiTheme.MakeLabel("", 13, UiTheme.TextPrimary);
-        _statusLine2 = UiTheme.MakeLabel("", 12, UiTheme.TextSecondary);
+        _statusHeader = UiTheme.MakeLabel("", 12, UiTheme.AccentCyan);
+        _statusLine1 = UiTheme.MakeLabel("", 12, UiTheme.AccentAmber);
+        _statusLine2 = UiTheme.MakeLabel("", 11, UiTheme.TextSecondary);
+        v.AddChild(_statusHeader);
         v.AddChild(_statusLine1);
         v.AddChild(_statusLine2);
         panel.AddChild(v);
@@ -247,14 +318,14 @@ public partial class FishingHud : Control
 
     private void BuildLandmarkBanner()
     {
-        _landmarkLabel = UiTheme.MakeLabel("", 13, UiTheme.AccentCyan);
+        _landmarkLabel = UiTheme.MakeLabel("", 13, UiTheme.AccentAmber);
         _landmarkLabel.HorizontalAlignment = HorizontalAlignment.Center;
         _landmarkLabel.AnchorLeft = 0.5f;
         _landmarkLabel.AnchorRight = 0.5f;
         _landmarkLabel.AnchorTop = 0f;
         _landmarkLabel.AnchorBottom = 0f;
-        _landmarkLabel.OffsetLeft = -180;
-        _landmarkLabel.OffsetRight = 180;
+        _landmarkLabel.OffsetLeft = -200;
+        _landmarkLabel.OffsetRight = 200;
         _landmarkLabel.OffsetTop = 18;
         _landmarkLabel.OffsetBottom = 42;
         _landmarkLabel.Visible = false;
@@ -264,33 +335,33 @@ public partial class FishingHud : Control
     private void BuildPerfLabel()
     {
         _perfLabel = UiTheme.MakeLabel("", 11, UiTheme.TextMuted);
-        _perfLabel.Position = new Vector2(16, 74);
+        _perfLabel.Position = new Vector2(16, 94);
         _perfLabel.Visible = false;
         AddChild(_perfLabel);
     }
 
     private void BuildBottomPrompts()
     {
-        _prompt = UiTheme.MakeLabel("", 14, UiTheme.TextSecondary);
+        _prompt = UiTheme.MakeLabel("", 13, UiTheme.TextSecondary);
         _prompt.HorizontalAlignment = HorizontalAlignment.Center;
         _prompt.AnchorLeft = 0.5f;
         _prompt.AnchorRight = 0.5f;
         _prompt.AnchorTop = 1f;
         _prompt.AnchorBottom = 1f;
-        _prompt.OffsetLeft = -300;
-        _prompt.OffsetRight = 300;
+        _prompt.OffsetLeft = -340;
+        _prompt.OffsetRight = 340;
         _prompt.OffsetTop = -(HotbarClearance + 28);
         _prompt.OffsetBottom = -(HotbarClearance + 2);
         AddChild(_prompt);
 
-        _toast = UiTheme.MakeLabel("", 13, UiTheme.AccentGold);
+        _toast = UiTheme.MakeLabel("", 13, UiTheme.AccentAmber);
         _toast.HorizontalAlignment = HorizontalAlignment.Center;
         _toast.AnchorLeft = 0.5f;
         _toast.AnchorRight = 0.5f;
         _toast.AnchorTop = 1f;
         _toast.AnchorBottom = 1f;
-        _toast.OffsetLeft = -260;
-        _toast.OffsetRight = 260;
+        _toast.OffsetLeft = -280;
+        _toast.OffsetRight = 280;
         _toast.OffsetTop = -(HotbarClearance + 54);
         _toast.OffsetBottom = -(HotbarClearance + 30);
         AddChild(_toast);
@@ -298,29 +369,25 @@ public partial class FishingHud : Control
 
     private void BuildChargeBar()
     {
-        _chargePanel = UiTheme.MakePanel(UiTheme.BorderAccent, padX: 12, padY: 8, deep: true);
+        _chargePanel = UiTheme.MakePanel(UiTheme.BorderAccent, padX: 14, padY: 10, deep: true);
         _chargePanel.AnchorLeft = 0.5f;
         _chargePanel.AnchorRight = 0.5f;
         _chargePanel.AnchorTop = 1f;
         _chargePanel.AnchorBottom = 1f;
-        _chargePanel.OffsetLeft = -142;
-        _chargePanel.OffsetRight = 142;
-        _chargePanel.OffsetTop = -(HotbarClearance + 60);
-        _chargePanel.OffsetBottom = -(HotbarClearance + 8);
+        _chargePanel.OffsetLeft = -180;
+        _chargePanel.OffsetRight = 180;
+        _chargePanel.OffsetTop = -(HotbarClearance + 70);
+        _chargePanel.OffsetBottom = -(HotbarClearance + 10);
         _chargePanel.Visible = false;
 
-        var v = new VBoxContainer();
-        v.AddThemeConstantOverride("separation", 6);
-        _chargeLabel = UiTheme.MakeLabel("CAST", 12, UiTheme.TextPrimary);
-        v.AddChild(_chargeLabel);
-
-        var track = new Control { CustomMinimumSize = new Vector2(260, 12), MouseFilter = MouseFilterEnum.Ignore };
-        track.AddChild(new ColorRect { Size = new Vector2(260, 12), Color = new Color("0f1a33"), MouseFilter = MouseFilterEnum.Ignore });
-        _chargeFill = new ColorRect { Size = new Vector2(0, 12), Color = UiTheme.AccentMint, MouseFilter = MouseFilterEnum.Ignore };
-        var tick = new ColorRect { Position = new Vector2(260 * 0.6f, -2), Size = new Vector2(2, 16), Color = UiTheme.AccentGold, MouseFilter = MouseFilterEnum.Ignore };
-        track.AddChild(_chargeFill);
-        track.AddChild(tick);
-        v.AddChild(track);
+        var v = new VBoxContainer { Alignment = BoxContainer.AlignmentMode.Center };
+        v.AddThemeConstantOverride("separation", 5);
+        _chargeHeader = UiTheme.MakeLabel("CAST", 12, UiTheme.TextPrimary);
+        _chargeHeader.HorizontalAlignment = HorizontalAlignment.Center;
+        _chargeBarAscii = UiTheme.MakeLabel("", 14, UiTheme.AccentMint);
+        _chargeBarAscii.HorizontalAlignment = HorizontalAlignment.Center;
+        v.AddChild(_chargeHeader);
+        v.AddChild(_chargeBarAscii);
 
         _chargePanel.AddChild(v);
         AddChild(_chargePanel);
@@ -328,37 +395,51 @@ public partial class FishingHud : Control
 
     private void BuildReelMinigame()
     {
-        _reelPanel = UiTheme.MakePanel(UiTheme.BorderAccent, padX: 12, padY: 10, deep: true);
+        _reelPanel = UiTheme.MakePanel(UiTheme.BorderAccent, padX: 16, padY: 12, deep: true);
         _reelPanel.AnchorLeft = 0.5f;
         _reelPanel.AnchorRight = 0.5f;
         _reelPanel.AnchorTop = 1f;
         _reelPanel.AnchorBottom = 1f;
-        _reelPanel.OffsetLeft = -ReelBarPixelWidth * 0.5f - 14f;
-        _reelPanel.OffsetRight = ReelBarPixelWidth * 0.5f + 14f;
-        _reelPanel.OffsetTop = -(HotbarClearance + 94);
-        _reelPanel.OffsetBottom = -(HotbarClearance + 8);
+        _reelPanel.OffsetLeft = -ReelTrackWidth * 0.5f - 18f;
+        _reelPanel.OffsetRight = ReelTrackWidth * 0.5f + 18f;
+        _reelPanel.OffsetTop = -(HotbarClearance + 178f);
+        _reelPanel.OffsetBottom = -(HotbarClearance + 10f);
         _reelPanel.Visible = false;
 
         var v = new VBoxContainer();
         v.AddThemeConstantOverride("separation", 6);
 
-        _reelHeader = UiTheme.MakeLabel("HOLD LMB TO KEEP FISH INSIDE ZONE", 11, UiTheme.TextSecondary);
-        v.AddChild(_reelHeader);
+        // Shadowed silhouette preview of the fish currently fighting on the line.
+        _reelSilhouette = UiTheme.MakeLabel("", 10, UiTheme.SilhouetteDim);
+        _reelSilhouette.HorizontalAlignment = HorizontalAlignment.Center;
+        v.AddChild(_reelSilhouette);
 
-        var track = new Control { CustomMinimumSize = new Vector2(ReelBarPixelWidth, 30), MouseFilter = MouseFilterEnum.Ignore };
-        track.AddChild(new ColorRect { Size = new Vector2(ReelBarPixelWidth, 30), Color = new Color("101b33"), MouseFilter = MouseFilterEnum.Ignore });
-        _reelZone = new ColorRect { Size = new Vector2(100, 24), Position = new Vector2(0, 3), Color = new Color("7ce8ff", 0.7f), MouseFilter = MouseFilterEnum.Ignore };
+        _reelTopRow = UiTheme.MakeLabel("[/] REELING", 12, UiTheme.AccentCyan);
+        _reelTopRow.HorizontalAlignment = HorizontalAlignment.Center;
+        v.AddChild(_reelTopRow);
+
+        var track = new Control { CustomMinimumSize = new Vector2(ReelTrackWidth, 34), MouseFilter = MouseFilterEnum.Ignore };
+        track.AddChild(new ColorRect { Size = new Vector2(ReelTrackWidth, 34), Color = new Color("07101f"), MouseFilter = MouseFilterEnum.Ignore });
+
+        _reelWaveBg = UiTheme.MakeLabel("", 13, new Color("2a4563", 0.72f));
+        _reelWaveBg.Position = new Vector2(4, 7);
+        track.AddChild(_reelWaveBg);
+
+        _reelZone = new ColorRect { Size = new Vector2(100, 28), Position = new Vector2(0, 3), Color = new Color("4be0c8", 0.36f), MouseFilter = MouseFilterEnum.Ignore };
         track.AddChild(_reelZone);
 
-        _reelFish = UiTheme.MakeLabel("<><", 15, UiTheme.AccentGold);
+        _reelZoneCapL = UiTheme.MakeLabel("╠", 16, UiTheme.AccentCyan);
+        _reelZoneCapR = UiTheme.MakeLabel("╣", 16, UiTheme.AccentCyan);
+        track.AddChild(_reelZoneCapL);
+        track.AddChild(_reelZoneCapR);
+
+        _reelFish = UiTheme.MakeLabel("<°)))><", 14, UiTheme.AccentGold);
         track.AddChild(_reelFish);
         v.AddChild(track);
 
-        var progTrack = new Control { CustomMinimumSize = new Vector2(ReelBarPixelWidth, 8), MouseFilter = MouseFilterEnum.Ignore };
-        progTrack.AddChild(new ColorRect { Size = new Vector2(ReelBarPixelWidth, 8), Color = new Color("121e36"), MouseFilter = MouseFilterEnum.Ignore });
-        _reelProgress = new ColorRect { Size = new Vector2(100, 8), Color = UiTheme.AccentMint, MouseFilter = MouseFilterEnum.Ignore };
-        progTrack.AddChild(_reelProgress);
-        v.AddChild(progTrack);
+        _reelProgressAscii = UiTheme.MakeLabel("CATCH  [░░░░░░░░░░]", 12, UiTheme.AccentMint);
+        _reelProgressAscii.HorizontalAlignment = HorizontalAlignment.Center;
+        v.AddChild(_reelProgressAscii);
 
         _reelPanel.AddChild(v);
         AddChild(_reelPanel);
@@ -366,28 +447,31 @@ public partial class FishingHud : Control
 
     private void BuildRevealCard()
     {
-        _revealCard = UiTheme.MakePanel(UiTheme.BorderGold, padX: 18, padY: 12, deep: true);
+        _revealCard = UiTheme.MakePanel(UiTheme.BorderGold, padX: 20, padY: 14, deep: true);
         _revealCard.AnchorLeft = 0.5f;
         _revealCard.AnchorRight = 0.5f;
         _revealCard.AnchorTop = 1f;
         _revealCard.AnchorBottom = 1f;
-        _revealCard.OffsetLeft = -200;
-        _revealCard.OffsetRight = 200;
-        _revealCard.OffsetTop = -(HotbarClearance + 132);
-        _revealCard.OffsetBottom = -(HotbarClearance + 12);
+        _revealCard.OffsetLeft = -230;
+        _revealCard.OffsetRight = 230;
+        _revealCard.OffsetTop = -(HotbarClearance + 206);
+        _revealCard.OffsetBottom = -(HotbarClearance + 14);
         _revealCard.Visible = false;
 
         var vbox = new VBoxContainer { Alignment = BoxContainer.AlignmentMode.Center };
-        vbox.AddThemeConstantOverride("separation", 4);
-        _revealArt = UiTheme.MakeLabel("", 26, Colors.White);
+        vbox.AddThemeConstantOverride("separation", 5);
+        _revealBadge = UiTheme.MakeLabel("", 11, UiTheme.AccentGold);
+        _revealBadge.HorizontalAlignment = HorizontalAlignment.Center;
+        _revealArt = UiTheme.MakeLabel("", 13, Colors.White);
         _revealArt.HorizontalAlignment = HorizontalAlignment.Center;
-        _revealTitle = UiTheme.MakeLabel("", 15, Colors.White);
+        _revealTitle = UiTheme.MakeLabel("", 16, Colors.White);
         _revealTitle.HorizontalAlignment = HorizontalAlignment.Center;
         _revealMeta = UiTheme.MakeLabel("", 12, UiTheme.TextSecondary);
         _revealMeta.HorizontalAlignment = HorizontalAlignment.Center;
+        vbox.AddChild(_revealBadge);
         vbox.AddChild(_revealArt);
         vbox.AddChild(_revealTitle);
-        vbox.AddChild(UiTheme.MakeDivider());
+        vbox.AddChild(UiTheme.MakeWaveRule(36));
         vbox.AddChild(_revealMeta);
         _revealCard.AddChild(vbox);
         AddChild(_revealCard);
