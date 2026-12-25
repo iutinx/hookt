@@ -166,28 +166,33 @@ public partial class TitlePauseOverlay : Control
 
     private void BuildMainMenu()
     {
-        _mainPanel = MakeCard(340, 290);
+        _mainPanel = MakeCard(420, 340);
         _mainPanel.AnchorLeft = 0.5f;
         _mainPanel.AnchorRight = 0.5f;
         _mainPanel.AnchorTop = 0.5f;
         _mainPanel.AnchorBottom = 0.5f;
-        _mainPanel.OffsetLeft = -170;
-        _mainPanel.OffsetRight = 170;
-        _mainPanel.OffsetTop = -145;
-        _mainPanel.OffsetBottom = 145;
+        _mainPanel.OffsetLeft = -210;
+        _mainPanel.OffsetRight = 210;
+        _mainPanel.OffsetTop = -170;
+        _mainPanel.OffsetBottom = 170;
 
         var v = new VBoxContainer { Alignment = BoxContainer.AlignmentMode.Center };
-        v.AddThemeConstantOverride("separation", 10);
+        v.AddThemeConstantOverride("separation", 8);
 
-        var art = MakeLabel("≈ ~  H O O K T  ~ ≈", 24, new Color("9ff7ff"));
-        art.HorizontalAlignment = HorizontalAlignment.Center;
-        v.AddChild(art);
+        var logo = MakeLabel(
+            "   ╦ ╦  ╔═╗  ╔═╗  ╦╔═  ╔╦╗\n" +
+            "   ╠═╣  ║ ║  ║ ║  ╠╩╗   ║ \n" +
+            "   ╩ ╩  ╚═╝  ╚═╝  ╩ ╩   ╩ ",
+            16, UiTheme.AccentCyan);
+        logo.HorizontalAlignment = HorizontalAlignment.Center;
+        v.AddChild(logo);
 
-        var sub = MakeLabel("an ascii fishing sanctuary", 13, new Color("9ab0d4"));
+        var sub = MakeLabel("≈ ~  a nocturnal ascii fishing sanctuary  ~ ≈", 11, UiTheme.AccentAmber);
         sub.HorizontalAlignment = HorizontalAlignment.Center;
         v.AddChild(sub);
 
-        v.AddChild(new Control { CustomMinimumSize = new Vector2(0, 12) });
+        v.AddChild(UiTheme.MakeWaveRule(40));
+        v.AddChild(new Control { CustomMinimumSize = new Vector2(0, 6) });
 
         _playBtn = MakeButton("  Play  ", StartPlaying, accent: true);
         v.AddChild(_playBtn);
@@ -199,7 +204,7 @@ public partial class TitlePauseOverlay : Control
         }));
 
         v.AddChild(new Control { CustomMinimumSize = new Vector2(0, 6) });
-        var hint = MakeLabel("WASD move · Hold LMB cast/reel · Esc pause", 11, new Color("7488aa"));
+        var hint = MakeLabel("WASD move · Hold LMB cast/reel · 1-9 hotbar · Esc pause", 10, UiTheme.TextMuted);
         hint.HorizontalAlignment = HorizontalAlignment.Center;
         v.AddChild(hint);
 

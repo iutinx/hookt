@@ -254,36 +254,58 @@ public partial class MenuOverlay : Control
         var g = GameSession.Instance;
         int discovered = g.Profile.Bestiary.Count;
         int total = g.Db.Fish.Count;
-        _titleLabel.Text = $"BESTIARY  ({discovered} / {total} discovered)";
+        _titleLabel.Text = $"╔═ FIELD JOURNAL  ·  {discovered} / {total} SPECIES ═╗";
 
         foreach (var fish in g.Db.Fish.Values.OrderBy(f => f.Rarity).ThenBy(f => f.BaseValue))
         {
             bool found = g.Profile.Bestiary.TryGetValue(fish.Id, out var entry);
+            var rCol = UiTheme.RarityColor(fish.Rarity);
+
+            var card = UiTheme.MakePanel(found ? new Color(rCol.R, rCol.G, rCol.B, 0.55f) : UiTheme.BorderMuted, padX: 12, padY: 10, deep: false);
             var row = MakeRowContainer();
+            row.AddThemeConstantOverride("separation", 14);
 
-            var art = MakeLabel(found ? fish.Glyph.Char : "  ???  ", 15, found ? new Color(fish.Glyph.Color) : new Color("5a6680"));
-            art.CustomMinimumSize = new Vector2(82, 0);
-            row.AddChild(art);
+            // Distinct multi-line ASCII portrait (caught) or dark silhouette (uncaught).
+            string artText = found ? FishArt.GetPortrait(fish.Id) : FishArt.GetSilhouette(fish.Id);
+            Color artCol = found ? new Color(fish.Glyph.Color) : UiTheme.SilhouetteDim;
+            var artBox = UiTheme.MakePanel(new Color("1e304a", 0.55f), padX: 8, padY: 6, deep: true);
+            artBox.CustomMinimumSize = new Vector2(188, 72);
+            var artLbl = MakeLabel(artText, 10, artCol);
+            artLbl.HorizontalAlignment = HorizontalAlignment.Center;
+            artLbl.VerticalAlignment = VerticalAlignment.Center;
+            artBox.AddChild(artLbl);
+            row.AddChild(artBox);
 
-            string body;
+            var infoCol = new VBoxContainer { SizeFlagsHorizontal = SizeFlags.ExpandFill };
+            infoCol.AddThemeConstantOverride("separation", 3);
+
+            string titleText = found
+                ? $"{fish.Name}   {UiTheme.RarityTag(fish.Rarity)}"
+                : $"???   {UiTheme.RarityTag(fish.Rarity)}";
+            infoCol.AddChild(MakeLabel(titleText, 13, found ? rCol : UiTheme.TextMuted));
+
+            string hint = fish.Tags.Length > 0 ? string.Join(" · ", fish.Tags) : "any water";
             if (found)
             {
                 string muts = entry!.MutationsFound.Count > 0
-                    ? " · Muts: " + string.Join(", ", entry.MutationsFound.Select(id => g.Db.Mutations.TryGetValue(id, out var m) ? m.Name : id))
+                    ? "  |  Muts: " + string.Join(", ", entry.MutationsFound.Select(id => g.Db.Mutations.TryGetValue(id, out var m) ? m.Name : id))
                     : "";
-                body = $"{fish.Name} ({fish.Rarity})  ·  Caught: {entry.CaughtCount}  ·  Record: {entry.RecordWeightKg:F2} kg{muts}\n  {fish.Lore}";
+                var statsLbl = MakeLabel($"Caught: {entry.CaughtCount}  ·  Record: {entry.RecordWeightKg:F2} kg  ·  Habitat: {hint}{muts}", 11, UiTheme.AccentAmber);
+                statsLbl.AutowrapMode = TextServer.AutowrapMode.WordSmart;
+                infoCol.AddChild(statsLbl);
+                var lore = MakeLabel($"\"{fish.Lore}\"", 11, UiTheme.TextSecondary);
+                lore.AutowrapMode = TextServer.AutowrapMode.WordSmart;
+                infoCol.AddChild(lore);
             }
             else
             {
-                string hint = fish.Tags.Length > 0 ? string.Join(", ", fish.Tags) : "anywhere";
-                body = $"???  ({fish.Rarity})  ·  Hint: {hint}";
+                infoCol.AddChild(MakeLabel($"Undiscovered silhouette  ·  Habitat: {hint}", 11, UiTheme.TextMuted));
+                infoCol.AddChild(MakeLabel("Catch this species to record its entry in the journal.", 11, new Color("4c6382")));
             }
 
-            var lbl = MakeLabel(body, 13, found ? RarityColor(fish.Rarity) : new Color("6e7d99"));
-            lbl.SizeFlagsHorizontal = SizeFlags.ExpandFill;
-            lbl.AutowrapMode = TextServer.AutowrapMode.WordSmart;
-            row.AddChild(lbl);
-            _listBox.AddChild(row);
+            row.AddChild(infoCol);
+            card.AddChild(row);
+            _listBox.AddChild(card);
         }
     }
 
@@ -308,10 +330,10 @@ public partial class MenuOverlay : Control
         _modal.AnchorRight = 0.5f;
         _modal.AnchorTop = 0.5f;
         _modal.AnchorBottom = 0.5f;
-        _modal.OffsetLeft = -350;
-        _modal.OffsetRight = 350;
-        _modal.OffsetTop = -235;
-        _modal.OffsetBottom = 195;
+        _modal.OffsetLeft = -385;
+        _modal.OffsetRight = 385;
+        _modal.OffsetTop = -255;
+        _modal.OffsetBottom = 215;
         _modal.Visible = false;
         _modal.MouseFilter = MouseFilterEnum.Stop;
 
@@ -333,7 +355,11 @@ public partial class MenuOverlay : Control
         _toolbar.AddThemeConstantOverride("separation", 8);
         root.AddChild(_toolbar);
 
-        var scroll = new ScrollContainer { SizeFlagsVertical = SizeFlags.ExpandFill };
+        var scroll = new ScrollContainer
+        {
+            SizeFlagsVertical = SizeFlags.ExpandFill,
+            HorizontalScrollMode = ScrollContainer.ScrollMode.Disabled,
+        };
         _listBox = new VBoxContainer { SizeFlagsHorizontal = SizeFlags.ExpandFill };
         _listBox.AddThemeConstantOverride("separation", 6);
         scroll.AddChild(_listBox);
