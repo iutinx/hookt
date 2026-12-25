@@ -397,70 +397,15 @@ public partial class TitlePauseOverlay : Control
 
     private static PanelContainer MakeCard(int w, int h)
     {
-        var p = new PanelContainer
-        {
-            CustomMinimumSize = new Vector2(w, h),
-            MouseFilter = MouseFilterEnum.Stop,
-        };
-        p.AddThemeStyleboxOverride("panel", new StyleBoxFlat
-        {
-            BgColor = new Color("060a18", 0.90f),
-            BorderColor = new Color("7ce8ff", 0.45f),
-            BorderWidthLeft = 1,
-            BorderWidthTop = 1,
-            BorderWidthRight = 1,
-            BorderWidthBottom = 1,
-            ContentMarginLeft = 20,
-            ContentMarginRight = 20,
-            ContentMarginTop = 18,
-            ContentMarginBottom = 18,
-        });
+        var p = UiTheme.MakePanel(UiTheme.BorderAccent, padX: 22, padY: 18, deep: true);
+        p.CustomMinimumSize = new Vector2(w, h);
+        p.MouseFilter = MouseFilterEnum.Stop;
         return p;
     }
 
     private static Button MakeButton(string text, Action onClick, bool accent = false)
-    {
-        var b = new Button { Text = text, FocusMode = FocusModeEnum.None };
-        b.AddThemeFontSizeOverride("font_size", 14);
-        b.AddThemeStyleboxOverride("normal", new StyleBoxFlat
-        {
-            BgColor = accent ? new Color("16344a") : new Color("0e1629"),
-            BorderColor = accent ? new Color("7ce8ff", 0.75f) : new Color("5a6f96", 0.45f),
-            BorderWidthLeft = 1,
-            BorderWidthTop = 1,
-            BorderWidthRight = 1,
-            BorderWidthBottom = 1,
-            ContentMarginLeft = 12,
-            ContentMarginRight = 12,
-            ContentMarginTop = 7,
-            ContentMarginBottom = 7,
-        });
-        b.AddThemeStyleboxOverride("hover", new StyleBoxFlat
-        {
-            BgColor = new Color("1f425e"),
-            BorderColor = new Color("9ff7ff", 0.95f),
-            BorderWidthLeft = 1,
-            BorderWidthTop = 1,
-            BorderWidthRight = 1,
-            BorderWidthBottom = 1,
-            ContentMarginLeft = 12,
-            ContentMarginRight = 12,
-            ContentMarginTop = 7,
-            ContentMarginBottom = 7,
-        });
-        b.Pressed += () =>
-        {
-            AudioManager.Instance?.PlaySfx("ui_click", volumeDb: -6f);
-            onClick();
-        };
-        return b;
-    }
+        => UiTheme.MakeButton(text, onClick, accent: accent, fontSize: 14, padX: 14, padY: 8);
 
     private static Label MakeLabel(string text, int fontSize, Color color)
-    {
-        var l = new Label { Text = text };
-        l.AddThemeFontSizeOverride("font_size", fontSize);
-        l.AddThemeColorOverride("font_color", color);
-        return l;
-    }
+        => UiTheme.MakeLabel(text, fontSize, color);
 }

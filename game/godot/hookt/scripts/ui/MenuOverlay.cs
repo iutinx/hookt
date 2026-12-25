@@ -29,7 +29,6 @@ public partial class MenuOverlay : Control
     private Label _coinsLabel = null!;
     private HBoxContainer _toolbar = null!;
     private VBoxContainer _listBox = null!;
-    private Button _btnBag = null!, _btnShop = null!, _btnBestiary = null!;
     private TitlePauseOverlay? _titlePause;
 
     public override void _Ready()
@@ -38,7 +37,6 @@ public partial class MenuOverlay : Control
         SetAnchorsAndOffsetsPreset(LayoutPreset.FullRect);
         MouseFilter = MouseFilterEnum.Ignore;
 
-        BuildTopRightBar();
         BuildModal();
 
         if (GameSession.Instance != null)
@@ -96,12 +94,10 @@ public partial class MenuOverlay : Control
     {
         ActiveTab = MenuTab.None;
         _modal.Visible = false;
-        UpdateButtonHighlights();
     }
 
     private void Refresh()
     {
-        UpdateButtonHighlights();
         if (!IsOpen || GameSession.Instance == null) return;
 
         var g = GameSession.Instance;
@@ -305,72 +301,33 @@ public partial class MenuOverlay : Control
         }));
     }
 
-    private void BuildTopRightBar()
-    {
-        var bar = new HBoxContainer
-        {
-            AnchorLeft = 1f,
-            AnchorRight = 1f,
-            AnchorTop = 0f,
-            AnchorBottom = 0f,
-            OffsetLeft = -310,
-            OffsetRight = -14,
-            OffsetTop = 14,
-            OffsetBottom = 46,
-            Alignment = BoxContainer.AlignmentMode.End,
-        };
-        bar.AddThemeConstantOverride("separation", 6);
-
-        _btnBag = MakeButton("[I] Bag", () => Toggle(MenuTab.Bag));
-        _btnShop = MakeButton("[B] Shop", () => Toggle(MenuTab.Shop));
-        _btnBestiary = MakeButton("[J] Bestiary", () => Toggle(MenuTab.Bestiary));
-        bar.AddChild(_btnBag);
-        bar.AddChild(_btnShop);
-        bar.AddChild(_btnBestiary);
-        AddChild(bar);
-    }
-
     private void BuildModal()
     {
-        _modal = new PanelContainer
-        {
-            AnchorLeft = 0.5f,
-            AnchorRight = 0.5f,
-            AnchorTop = 0.5f,
-            AnchorBottom = 0.5f,
-            OffsetLeft = -340,
-            OffsetRight = 340,
-            OffsetTop = -220,
-            OffsetBottom = 220,
-            Visible = false,
-            MouseFilter = MouseFilterEnum.Stop,
-        };
-        _modal.AddThemeStyleboxOverride("panel", new StyleBoxFlat
-        {
-            BgColor = new Color("050918", 0.94f),
-            BorderColor = new Color("7aa2e3", 0.55f),
-            BorderWidthLeft = 1,
-            BorderWidthTop = 1,
-            BorderWidthRight = 1,
-            BorderWidthBottom = 1,
-            ContentMarginLeft = 16,
-            ContentMarginRight = 16,
-            ContentMarginTop = 14,
-            ContentMarginBottom = 14,
-        });
+        _modal = UiTheme.MakePanel(UiTheme.BorderAccent, padX: 18, padY: 16, deep: true);
+        _modal.AnchorLeft = 0.5f;
+        _modal.AnchorRight = 0.5f;
+        _modal.AnchorTop = 0.5f;
+        _modal.AnchorBottom = 0.5f;
+        _modal.OffsetLeft = -350;
+        _modal.OffsetRight = 350;
+        _modal.OffsetTop = -235;
+        _modal.OffsetBottom = 195;
+        _modal.Visible = false;
+        _modal.MouseFilter = MouseFilterEnum.Stop;
 
         var root = new VBoxContainer();
         root.AddThemeConstantOverride("separation", 10);
 
         var header = new HBoxContainer();
-        _titleLabel = MakeLabel("", 16, new Color("e6efff"));
+        _titleLabel = MakeLabel("", 16, UiTheme.TextPrimary);
         _titleLabel.SizeFlagsHorizontal = SizeFlags.ExpandFill;
-        _coinsLabel = MakeLabel("0 coins", 15, new Color("ffd166"));
-        var closeBtn = MakeButton("X", Close);
+        _coinsLabel = MakeLabel("0 coins", 14, UiTheme.AccentGold);
+        var closeBtn = MakeButton("[X]", Close);
         header.AddChild(_titleLabel);
         header.AddChild(_coinsLabel);
         header.AddChild(closeBtn);
         root.AddChild(header);
+        root.AddChild(UiTheme.MakeDivider());
 
         _toolbar = new HBoxContainer();
         _toolbar.AddThemeConstantOverride("separation", 8);
@@ -386,13 +343,6 @@ public partial class MenuOverlay : Control
         AddChild(_modal);
     }
 
-    private void UpdateButtonHighlights()
-    {
-        _btnBag.Modulate = ActiveTab == MenuTab.Bag ? new Color("9ff7ff") : Colors.White;
-        _btnShop.Modulate = ActiveTab == MenuTab.Shop ? new Color("9ff7ff") : Colors.White;
-        _btnBestiary.Modulate = ActiveTab == MenuTab.Bestiary ? new Color("9ff7ff") : Colors.White;
-    }
-
     private static HBoxContainer MakeRowContainer()
     {
         var h = new HBoxContainer { Alignment = BoxContainer.AlignmentMode.Center };
@@ -401,51 +351,10 @@ public partial class MenuOverlay : Control
     }
 
     private static Button MakeButton(string text, Action onClick, bool accent = false)
-    {
-        var b = new Button { Text = text, FocusMode = FocusModeEnum.None };
-        b.AddThemeFontSizeOverride("font_size", 13);
-        var style = new StyleBoxFlat
-        {
-            BgColor = accent ? new Color("16344a") : new Color("0e1629"),
-            BorderColor = accent ? new Color("7ce8ff", 0.7f) : new Color("5a6f96", 0.45f),
-            BorderWidthLeft = 1,
-            BorderWidthTop = 1,
-            BorderWidthRight = 1,
-            BorderWidthBottom = 1,
-            ContentMarginLeft = 8,
-            ContentMarginRight = 8,
-            ContentMarginTop = 4,
-            ContentMarginBottom = 4,
-        };
-        b.AddThemeStyleboxOverride("normal", style);
-        b.AddThemeStyleboxOverride("hover", new StyleBoxFlat
-        {
-            BgColor = new Color("1f425e"),
-            BorderColor = new Color("9ff7ff", 0.9f),
-            BorderWidthLeft = 1,
-            BorderWidthTop = 1,
-            BorderWidthRight = 1,
-            BorderWidthBottom = 1,
-            ContentMarginLeft = 8,
-            ContentMarginRight = 8,
-            ContentMarginTop = 4,
-            ContentMarginBottom = 4,
-        });
-        b.Pressed += () =>
-        {
-            AudioManager.Instance?.PlaySfx("ui_click", volumeDb: -6f);
-            onClick();
-        };
-        return b;
-    }
+        => UiTheme.MakeButton(text, onClick, accent: accent, fontSize: 12, padX: 10, padY: 5);
 
     private static Label MakeLabel(string text, int fontSize, Color color)
-    {
-        var l = new Label { Text = text };
-        l.AddThemeFontSizeOverride("font_size", fontSize);
-        l.AddThemeColorOverride("font_color", color);
-        return l;
-    }
+        => UiTheme.MakeLabel(text, fontSize, color);
 
     private static void ClearChildren(Node parent)
     {

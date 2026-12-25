@@ -1,15 +1,16 @@
 #nullable enable
 using System.Collections.Generic;
 using Godot;
-using Hookt.Core.Content;
+using Hookt.Core.Stats;
 using Hookt.Gameplay;
 
 namespace Hookt.UI;
 
 /// <summary>
-/// Crisp monospace UI drawn over the ASCII & post-processing layers:
-///  - Top-left HUD (time, weather, rod, coins, bag count, keybinds)
-///  - Bottom-center contextual prompt, cast charge bar, bite alert, Fisch-style reel bar, and catch card
+/// Crisp monospace ASCII HUD drawn over the renderer & post-processing layers:
+///  - Compact top-left status strip (time, weather, coins, equipped rod & bait)
+///  - Contextual prompts, cast charge bar, Fisch-style reel bar, and catch reveal card
+///    positioned cleanly above the bottom 1-9 Hotbar.
 /// </summary>
 public partial class FishingHud : Control
 {
@@ -20,15 +21,17 @@ public partial class FishingHud : Control
     private float _revealAnim;
     private FishingState _lastState = FishingState.Idle;
 
-    private Label _topLeft = null!;
+    private Label _statusLine1 = null!;
+    private Label _statusLine2 = null!;
     private Label _perfLabel = null!;
     private Label _prompt = null!;
     private Label _toast = null!;
-    private Control _chargePanel = null!;
+
+    private PanelContainer _chargePanel = null!;
     private ColorRect _chargeFill = null!;
     private Label _chargeLabel = null!;
 
-    private Control _reelPanel = null!;
+    private PanelContainer _reelPanel = null!;
     private ColorRect _reelZone = null!;
     private Label _reelFish = null!;
     private ColorRect _reelProgress = null!;
@@ -40,6 +43,7 @@ public partial class FishingHud : Control
     private Label _revealMeta = null!;
 
     private const float ReelBarPixelWidth = 420f;
+    private const float HotbarClearance = 88f;
 
     public override void _Ready()
     {
@@ -73,14 +77,20 @@ public partial class FishingHud : Control
     {
         var g = GameSession.Instance;
         var ctx = g.CurrentContext();
+        string todIcon = ctx.TimeOfDay switch
+        {
+            TimeOfDay.Day => "*",
+            TimeOfDay.Dawn => "~",
+            TimeOfDay.Dusk => "~",
+            _ => ")",
+        };
+        string weatherIcon = ctx.Weather == Weather.Rain ? "//" : "·";
         string baitText = g.CurrentBait is not null
-            ? $"{g.CurrentBait.Name} ({g.Profile.BaitCounts.GetValueOrDefault(g.CurrentBait.Id)})"
+            ? $"{g.CurrentBait.Name} x{g.Profile.BaitCounts.GetValueOrDefault(g.CurrentBait.Id)}"
             : "None";
 
-        _topLeft.Text =
-            $" {ctx.TimeOfDay?.ToString().ToUpperInvariant()}  |  {ctx.Weather?.ToString().ToUpperInvariant()}  |  {g.Profile.Coins}c  |  Bag: {g.Profile.Inventory.Count}\n" +
-            $" Rod: {g.CurrentRod.Name}   Bait: {baitText}\n" +
-            $" WASD move · Hold LMB cast/reel · I bag · B shop · J bestiary";
+        _statusLine1.Text = $"{todIcon} {ctx.TimeOfDay?.ToString().ToUpperInvariant()}   {weatherIcon} {ctx.Weather?.ToString().ToUpperInvariant()}   |   {g.Profile.Coins}c";
+        _statusLine2.Text = $"/| {g.CurrentRod.Name}   ·   Bait: {baitText}";
     }
 
     private void UpdatePerfOverlay()
@@ -91,7 +101,7 @@ public partial class FishingHud : Control
         double fps = Engine.GetFramesPerSecond();
         double ms = fps > 0.1 ? 1000.0 / fps : 0.0;
         var cells = _view!.ViewCells;
-        _perfLabel.Text = $"{fps:F0} fps ({ms:F1} ms) · {cells.X}x{cells.Y} cells";
+        _perfLabel.Text = $"{fps:F0} fps ({ms:F1} ms) · {cells.X}x{cells.Y}";
     }
 
     private void UpdateStatePanels(float dt)
@@ -113,21 +123,21 @@ public partial class FishingHud : Control
             _prompt.Visible = true;
             _prompt.Text = _fishing.CanCastNow
                 ? "[ Hold Left Click over water to cast ]"
-                : "Walk to the shore or dock and aim over water to fish";
-            _prompt.Modulate = _fishing.CanCastNow ? new Color("9ff7ff") : new Color("90a0b8");
+                : "Walk to shore, dock, or cliff edge and aim over water";
+            _prompt.Modulate = _fishing.CanCastNow ? UiTheme.AccentCyan : UiTheme.TextMuted;
         }
         else if (st == FishingState.Waiting)
         {
             _prompt.Visible = true;
-            _prompt.Text = "Waiting for a bite...  (Esc to cancel)";
-            _prompt.Modulate = new Color("b9c4d8");
+            _prompt.Text = "Waiting for a bite...  [Esc cancel]";
+            _prompt.Modulate = UiTheme.TextSecondary;
         }
         else if (st == FishingState.Biting)
         {
             _prompt.Visible = true;
             _prompt.Text = "!!!  BITE — CLICK TO HOOK  !!!";
             float flash = 0.5f + 0.5f * Mathf.Sin(_uiTime * 18f);
-            _prompt.Modulate = new Color("ffd166").Lerp(new Color("fff4cc"), flash);
+            _prompt.Modulate = UiTheme.AccentGold.Lerp(new Color("fff6d6"), flash);
         }
         else
         {
@@ -136,9 +146,10 @@ public partial class FishingHud : Control
 
         if (st == FishingState.Charging)
         {
-            _chargeFill.Size = new Vector2(260f * _fishing.Charge, 14f);
-            _chargeFill.Color = _fishing.Charge >= 0.6f ? new Color("7ce8ff") : new Color("8be0a4");
-            _chargeLabel.Text = $"CAST  {Mathf.RoundToInt(_fishing.Charge * 100)}%   [{_fishing.ProjectedZone}]";
+            _chargeFill.Size = new Vector2(260f * _fishing.Charge, 12f);
+            string zone = _fishing.ProjectedZone;
+            _chargeFill.Color = zone == "DEEP" ? UiTheme.AccentCyan : zone == "COVE" ? new Color("64f0d8") : UiTheme.AccentMint;
+            _chargeLabel.Text = $"CAST {Mathf.RoundToInt(_fishing.Charge * 100),3}%   [{zone}]";
         }
         else if (st == FishingState.Reeling)
         {
@@ -146,214 +157,181 @@ public partial class FishingHud : Control
             float zoneX = ReelBarPixelWidth * _fishing.BarPos - zoneW * 0.5f;
             _reelZone.Position = new Vector2(zoneX, 3f);
             _reelZone.Size = new Vector2(zoneW, 24f);
-            _reelZone.Color = _fishing.IsOverlapping ? new Color("7ce8ff", 0.85f) : new Color("c8d2e6", 0.48f);
+            _reelZone.Color = _fishing.IsOverlapping ? new Color("7ce8ff", 0.85f) : new Color("c8d2e6", 0.45f);
 
             float fishX = ReelBarPixelWidth * _fishing.FishPos - 18f;
             _reelFish.Position = new Vector2(fishX, 2f);
             _reelProgress.Size = new Vector2(ReelBarPixelWidth * _fishing.Progress, 8f);
-            _reelProgress.Color = _fishing.IsOverlapping ? new Color("7cf59b") : new Color("f08a5d");
+            _reelProgress.Color = _fishing.IsOverlapping ? UiTheme.AccentMint : UiTheme.AccentCoral;
             _reelHeader.Text = _fishing.IsOverlapping
-                ? "HOLD LEFT CLICK — REELING IN!"
-                : "HOLD LEFT CLICK TO KEEP FISH INSIDE ZONE";
+                ? "HOLD LMB — REELING IN!"
+                : "HOLD LMB TO KEEP FISH INSIDE ZONE";
         }
         else if (st == FishingState.Reveal && _fishing.ActiveCatch is { } c)
         {
             _revealAnim = Mathf.Min(1f, _revealAnim + dt * 5.5f);
             float ease = 1f - Mathf.Pow(1f - _revealAnim, 3f);
             _revealCard.Modulate = new Color(1f, 1f, 1f, ease);
-            float slide = (1f - ease) * 18f;
-            _revealCard.OffsetTop = -152 + slide;
-            _revealCard.OffsetBottom = -30 + slide;
+            float slide = (1f - ease) * 16f;
+            _revealCard.OffsetTop = -(HotbarClearance + 132f) + slide;
+            _revealCard.OffsetBottom = -(HotbarClearance + 12f) + slide;
+
+            var rCol = UiTheme.RarityColor(c.Fish.Rarity);
+            _revealCard.AddThemeStyleboxOverride("panel", UiTheme.MakeBox(UiTheme.BgDeep, rCol, padX: 18, padY: 12));
 
             string mutPrefix = c.Mutation is not null ? $"{c.Mutation.Name} " : "";
             string badges = (_fishing.LastIsNewSpecies ? " [NEW!]" : "") + (_fishing.LastIsNewRecord && !_fishing.LastIsNewSpecies ? " [RECORD!]" : "");
             _revealArt.Text = c.Fish.Glyph.Char;
             _revealArt.Modulate = new Color(c.Mutation?.Tint ?? c.Fish.Glyph.Color);
             _revealTitle.Text = $"{mutPrefix}{c.Fish.Name}{badges}";
-            _revealTitle.Modulate = RarityColor(c.Fish.Rarity);
-            _revealMeta.Text = $"{c.Fish.Rarity.ToString().ToUpperInvariant()}  ·  {c.WeightKg:F2} kg  ·  {c.Value} coins";
+            _revealTitle.Modulate = rCol;
+            _revealMeta.Text = $"{c.Fish.Rarity.ToString().ToUpperInvariant()}  ·  {c.WeightKg:F2} kg  ·  +{c.Value}c";
         }
     }
 
-    private static Color RarityColor(Rarity r) => r switch
-    {
-        Rarity.Common => new Color("dce4f2"),
-        Rarity.Uncommon => new Color("7ce8a0"),
-        Rarity.Rare => new Color("6fd3ff"),
-        Rarity.Epic => new Color("c58aff"),
-        Rarity.Legendary => new Color("ffd166"),
-        _ => Colors.White,
-    };
-
     private void BuildTopLeft()
     {
-        var panel = MakeDarkPanel();
+        var panel = UiTheme.MakePanel(UiTheme.BorderMuted, padX: 12, padY: 8, deep: true);
         panel.Position = new Vector2(14, 14);
-        _topLeft = MakeLabel(13, new Color("c9d6eb"));
-        panel.AddChild(_topLeft);
+        var v = new VBoxContainer();
+        v.AddThemeConstantOverride("separation", 3);
+        _statusLine1 = UiTheme.MakeLabel("", 13, UiTheme.TextPrimary);
+        _statusLine2 = UiTheme.MakeLabel("", 12, UiTheme.TextSecondary);
+        v.AddChild(_statusLine1);
+        v.AddChild(_statusLine2);
+        panel.AddChild(v);
         AddChild(panel);
     }
 
     private void BuildPerfLabel()
     {
-        _perfLabel = MakeLabel(12, new Color("8ea4c8", 0.85f));
-        _perfLabel.Position = new Vector2(16, 86);
+        _perfLabel = UiTheme.MakeLabel("", 11, UiTheme.TextMuted);
+        _perfLabel.Position = new Vector2(16, 74);
         _perfLabel.Visible = false;
         AddChild(_perfLabel);
     }
 
     private void BuildBottomPrompts()
     {
-        _prompt = MakeLabel(15, new Color("b9c4d8"));
+        _prompt = UiTheme.MakeLabel("", 14, UiTheme.TextSecondary);
         _prompt.HorizontalAlignment = HorizontalAlignment.Center;
         _prompt.AnchorLeft = 0.5f;
         _prompt.AnchorRight = 0.5f;
         _prompt.AnchorTop = 1f;
         _prompt.AnchorBottom = 1f;
-        _prompt.OffsetLeft = -280;
-        _prompt.OffsetRight = 280;
-        _prompt.OffsetTop = -56;
-        _prompt.OffsetBottom = -28;
+        _prompt.OffsetLeft = -300;
+        _prompt.OffsetRight = 300;
+        _prompt.OffsetTop = -(HotbarClearance + 28);
+        _prompt.OffsetBottom = -(HotbarClearance + 2);
         AddChild(_prompt);
 
-        _toast = MakeLabel(14, new Color("ffb478"));
+        _toast = UiTheme.MakeLabel("", 13, UiTheme.AccentGold);
         _toast.HorizontalAlignment = HorizontalAlignment.Center;
         _toast.AnchorLeft = 0.5f;
         _toast.AnchorRight = 0.5f;
         _toast.AnchorTop = 1f;
         _toast.AnchorBottom = 1f;
-        _toast.OffsetLeft = -240;
-        _toast.OffsetRight = 240;
-        _toast.OffsetTop = -88;
-        _toast.OffsetBottom = -62;
+        _toast.OffsetLeft = -260;
+        _toast.OffsetRight = 260;
+        _toast.OffsetTop = -(HotbarClearance + 54);
+        _toast.OffsetBottom = -(HotbarClearance + 30);
         AddChild(_toast);
     }
 
     private void BuildChargeBar()
     {
-        _chargePanel = new Control
-        {
-            AnchorLeft = 0.5f,
-            AnchorRight = 0.5f,
-            AnchorTop = 1f,
-            AnchorBottom = 1f,
-            OffsetLeft = -140,
-            OffsetRight = 140,
-            OffsetTop = -82,
-            OffsetBottom = -26,
-            Visible = false,
-            MouseFilter = MouseFilterEnum.Ignore,
-        };
-        var bg = new ColorRect { Position = new Vector2(10, 26), Size = new Vector2(260, 14), Color = new Color("0b1020", 0.88f) };
-        _chargeFill = new ColorRect { Position = new Vector2(10, 26), Size = new Vector2(0, 14), Color = new Color("8be0a4") };
-        // Deep-zone threshold tick at 60%.
-        var tick = new ColorRect { Position = new Vector2(10 + 260 * 0.6f, 24), Size = new Vector2(2, 18), Color = new Color("ffd166") };
-        _chargeLabel = MakeLabel(13, new Color("dce8ff"));
-        _chargeLabel.Position = new Vector2(10, 2);
-        _chargePanel.AddChild(bg);
-        _chargePanel.AddChild(_chargeFill);
-        _chargePanel.AddChild(tick);
-        _chargePanel.AddChild(_chargeLabel);
+        _chargePanel = UiTheme.MakePanel(UiTheme.BorderAccent, padX: 12, padY: 8, deep: true);
+        _chargePanel.AnchorLeft = 0.5f;
+        _chargePanel.AnchorRight = 0.5f;
+        _chargePanel.AnchorTop = 1f;
+        _chargePanel.AnchorBottom = 1f;
+        _chargePanel.OffsetLeft = -142;
+        _chargePanel.OffsetRight = 142;
+        _chargePanel.OffsetTop = -(HotbarClearance + 60);
+        _chargePanel.OffsetBottom = -(HotbarClearance + 8);
+        _chargePanel.Visible = false;
+
+        var v = new VBoxContainer();
+        v.AddThemeConstantOverride("separation", 6);
+        _chargeLabel = UiTheme.MakeLabel("CAST", 12, UiTheme.TextPrimary);
+        v.AddChild(_chargeLabel);
+
+        var track = new Control { CustomMinimumSize = new Vector2(260, 12), MouseFilter = MouseFilterEnum.Ignore };
+        track.AddChild(new ColorRect { Size = new Vector2(260, 12), Color = new Color("0f1a33"), MouseFilter = MouseFilterEnum.Ignore });
+        _chargeFill = new ColorRect { Size = new Vector2(0, 12), Color = UiTheme.AccentMint, MouseFilter = MouseFilterEnum.Ignore };
+        var tick = new ColorRect { Position = new Vector2(260 * 0.6f, -2), Size = new Vector2(2, 16), Color = UiTheme.AccentGold, MouseFilter = MouseFilterEnum.Ignore };
+        track.AddChild(_chargeFill);
+        track.AddChild(tick);
+        v.AddChild(track);
+
+        _chargePanel.AddChild(v);
         AddChild(_chargePanel);
     }
 
     private void BuildReelMinigame()
     {
-        _reelPanel = new Control
-        {
-            AnchorLeft = 0.5f,
-            AnchorRight = 0.5f,
-            AnchorTop = 1f,
-            AnchorBottom = 1f,
-            OffsetLeft = -ReelBarPixelWidth * 0.5f - 12f,
-            OffsetRight = ReelBarPixelWidth * 0.5f + 12f,
-            OffsetTop = -108,
-            OffsetBottom = -22,
-            Visible = false,
-            MouseFilter = MouseFilterEnum.Ignore,
-        };
+        _reelPanel = UiTheme.MakePanel(UiTheme.BorderAccent, padX: 12, padY: 10, deep: true);
+        _reelPanel.AnchorLeft = 0.5f;
+        _reelPanel.AnchorRight = 0.5f;
+        _reelPanel.AnchorTop = 1f;
+        _reelPanel.AnchorBottom = 1f;
+        _reelPanel.OffsetLeft = -ReelBarPixelWidth * 0.5f - 14f;
+        _reelPanel.OffsetRight = ReelBarPixelWidth * 0.5f + 14f;
+        _reelPanel.OffsetTop = -(HotbarClearance + 94);
+        _reelPanel.OffsetBottom = -(HotbarClearance + 8);
+        _reelPanel.Visible = false;
 
-        var outer = new ColorRect
-        {
-            Size = new Vector2(ReelBarPixelWidth + 24f, 82f),
-            Color = new Color("060a16", 0.88f),
-        };
-        _reelPanel.AddChild(outer);
+        var v = new VBoxContainer();
+        v.AddThemeConstantOverride("separation", 6);
 
-        _reelHeader = MakeLabel(12, new Color("9fb4d8"));
-        _reelHeader.Position = new Vector2(12, 6);
-        _reelPanel.AddChild(_reelHeader);
+        _reelHeader = UiTheme.MakeLabel("HOLD LMB TO KEEP FISH INSIDE ZONE", 11, UiTheme.TextSecondary);
+        v.AddChild(_reelHeader);
 
-        var track = new Control { Position = new Vector2(12, 26), Size = new Vector2(ReelBarPixelWidth, 30) };
-        track.AddChild(new ColorRect { Size = new Vector2(ReelBarPixelWidth, 30), Color = new Color("131d36") });
-        _reelZone = new ColorRect { Size = new Vector2(100, 24), Position = new Vector2(0, 3), Color = new Color("7ce8ff", 0.7f) };
+        var track = new Control { CustomMinimumSize = new Vector2(ReelBarPixelWidth, 30), MouseFilter = MouseFilterEnum.Ignore };
+        track.AddChild(new ColorRect { Size = new Vector2(ReelBarPixelWidth, 30), Color = new Color("101b33"), MouseFilter = MouseFilterEnum.Ignore });
+        _reelZone = new ColorRect { Size = new Vector2(100, 24), Position = new Vector2(0, 3), Color = new Color("7ce8ff", 0.7f), MouseFilter = MouseFilterEnum.Ignore };
         track.AddChild(_reelZone);
 
-        _reelFish = MakeLabel(16, new Color("ffd166"));
-        _reelFish.Text = "<><";
+        _reelFish = UiTheme.MakeLabel("<><", 15, UiTheme.AccentGold);
         track.AddChild(_reelFish);
-        _reelPanel.AddChild(track);
+        v.AddChild(track);
 
-        var progBg = new ColorRect { Position = new Vector2(12, 64), Size = new Vector2(ReelBarPixelWidth, 8), Color = new Color("152036") };
-        _reelProgress = new ColorRect { Position = new Vector2(12, 64), Size = new Vector2(100, 8), Color = new Color("7cf59b") };
-        _reelPanel.AddChild(progBg);
-        _reelPanel.AddChild(_reelProgress);
+        var progTrack = new Control { CustomMinimumSize = new Vector2(ReelBarPixelWidth, 8), MouseFilter = MouseFilterEnum.Ignore };
+        progTrack.AddChild(new ColorRect { Size = new Vector2(ReelBarPixelWidth, 8), Color = new Color("121e36"), MouseFilter = MouseFilterEnum.Ignore });
+        _reelProgress = new ColorRect { Size = new Vector2(100, 8), Color = UiTheme.AccentMint, MouseFilter = MouseFilterEnum.Ignore };
+        progTrack.AddChild(_reelProgress);
+        v.AddChild(progTrack);
 
+        _reelPanel.AddChild(v);
         AddChild(_reelPanel);
     }
 
     private void BuildRevealCard()
     {
-        _revealCard = MakeDarkPanel();
+        _revealCard = UiTheme.MakePanel(UiTheme.BorderGold, padX: 18, padY: 12, deep: true);
         _revealCard.AnchorLeft = 0.5f;
         _revealCard.AnchorRight = 0.5f;
         _revealCard.AnchorTop = 1f;
         _revealCard.AnchorBottom = 1f;
-        _revealCard.OffsetLeft = -190;
-        _revealCard.OffsetRight = 190;
-        _revealCard.OffsetTop = -152;
-        _revealCard.OffsetBottom = -30;
+        _revealCard.OffsetLeft = -200;
+        _revealCard.OffsetRight = 200;
+        _revealCard.OffsetTop = -(HotbarClearance + 132);
+        _revealCard.OffsetBottom = -(HotbarClearance + 12);
         _revealCard.Visible = false;
 
         var vbox = new VBoxContainer { Alignment = BoxContainer.AlignmentMode.Center };
-        _revealArt = MakeLabel(24, Colors.White);
+        vbox.AddThemeConstantOverride("separation", 4);
+        _revealArt = UiTheme.MakeLabel("", 26, Colors.White);
         _revealArt.HorizontalAlignment = HorizontalAlignment.Center;
-        _revealTitle = MakeLabel(16, Colors.White);
+        _revealTitle = UiTheme.MakeLabel("", 15, Colors.White);
         _revealTitle.HorizontalAlignment = HorizontalAlignment.Center;
-        _revealMeta = MakeLabel(13, new Color("b9c4d8"));
+        _revealMeta = UiTheme.MakeLabel("", 12, UiTheme.TextSecondary);
         _revealMeta.HorizontalAlignment = HorizontalAlignment.Center;
         vbox.AddChild(_revealArt);
         vbox.AddChild(_revealTitle);
+        vbox.AddChild(UiTheme.MakeDivider());
         vbox.AddChild(_revealMeta);
         _revealCard.AddChild(vbox);
         AddChild(_revealCard);
-    }
-
-    private static PanelContainer MakeDarkPanel()
-    {
-        var style = new StyleBoxFlat
-        {
-            BgColor = new Color("050816", 0.84f),
-            BorderColor = new Color("6e85b0", 0.35f),
-            BorderWidthLeft = 1,
-            BorderWidthTop = 1,
-            BorderWidthRight = 1,
-            BorderWidthBottom = 1,
-            ContentMarginLeft = 10,
-            ContentMarginRight = 10,
-            ContentMarginTop = 8,
-            ContentMarginBottom = 8,
-        };
-        var p = new PanelContainer { MouseFilter = MouseFilterEnum.Ignore };
-        p.AddThemeStyleboxOverride("panel", style);
-        return p;
-    }
-
-    private static Label MakeLabel(int fontSize, Color color)
-    {
-        var l = new Label { MouseFilter = MouseFilterEnum.Ignore };
-        l.AddThemeFontSizeOverride("font_size", fontSize);
-        l.AddThemeColorOverride("font_color", color);
-        return l;
     }
 }
