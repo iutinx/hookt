@@ -19,7 +19,7 @@ public partial class FreeGlyphFx : Node3D
     [Export] public int SparkCount = 44;
     [Export] public int RainCount = 160;
     [Export] public int SplashCount = 32;
-    [Export] public int BurstGlyphCount = 128;
+    [Export] public int BurstGlyphCount = 260;
     [Export] public Vector3 FirePosition = new(-3f, 0.85f, 4f);
 
     private WorldLighting? _lighting;
@@ -426,56 +426,69 @@ public partial class FreeGlyphFx : Node3D
     }
 
     /// <summary>
-    /// Emits an ASCII water splash burst (arcing droplets + expanding water-surface ripple glyphs)
-    /// at the given world position. Used for bobber landing, nibbles, bites, and reeling.
+    /// Emits a realistic fine-grained ASCII water splash spray (many small arcing droplets +
+    /// fine expanding water-surface ripple glyphs) at the given world position.
     /// </summary>
     public void SpawnWaterSplash(Vector3 worldPos, float intensity = 1.0f)
     {
-        float waterY = IslandGeometry.WaterY + 0.06f;
-        int drops = Mathf.Clamp(Mathf.RoundToInt(14 * intensity), 8, 24);
-        // Bold foam & water droplets: '*' (7,4), '#' (7,5), 'o' (2,11), '~' (3,4), '≈' (3,5), '^' (7,3)
-        (float col, float row)[] dropGlyphs = [(4f, 7f), (5f, 7f), (11f, 2f), (4f, 3f), (5f, 3f), (3f, 7f)];
+        float waterY = MapQuery.WaterY + 0.04f;
+        int drops = Mathf.Clamp(Mathf.RoundToInt(42 * intensity), 24, 64);
+        // Fine spray droplets: '.' (3,1), ',' (3,2), '\'' (7,2), 'o' (2,11), '~' (3,4), '*' (7,4)
+        (float col, float row)[] plumeGlyphs = [(1f, 3f), (2f, 3f), (2f, 7f), (11f, 2f), (4f, 3f), (4f, 7f)];
+        (float col, float row)[] mistGlyphs = [(1f, 3f), (2f, 3f), (2f, 7f)];
 
+        float spreadScale = Mathf.Lerp(0.80f, 1.30f, intensity * 0.65f);
         for (int i = 0; i < drops; i++)
         {
+            bool isPlume = i < (drops * 3) / 5;
             float angle = (float)(_rng.NextDouble() * Math.PI * 2.0);
-            float spread = Mathf.Lerp(0.85f, 1.45f, intensity * 0.65f);
-            float speed = (1.35f + (float)_rng.NextDouble() * 2.15f) * spread;
-            float up = (3.6f + (float)_rng.NextDouble() * 3.1f) * spread;
-            var g = dropGlyphs[_rng.Next(dropGlyphs.Length)];
+            float rOff = (float)_rng.NextDouble() * (isPlume ? 0.18f : 0.30f);
+            float speed = isPlume
+                ? (0.45f + (float)_rng.NextDouble() * 1.45f) * spreadScale
+                : (1.50f + (float)_rng.NextDouble() * 1.85f) * spreadScale;
+            float up = isPlume
+                ? (2.5f + (float)_rng.NextDouble() * 3.1f) * spreadScale
+                : (1.1f + (float)_rng.NextDouble() * 1.9f) * spreadScale;
+            var g = isPlume
+                ? plumeGlyphs[_rng.Next(plumeGlyphs.Length)]
+                : mistGlyphs[_rng.Next(mistGlyphs.Length)];
 
             ref var b = ref _bursts[_burstCursor];
             _burstCursor = (_burstCursor + 1) % _bursts.Length;
             b.Active = true;
             b.Pos = new Vector3(
-                worldPos.X + Mathf.Cos(angle) * 0.2f,
-                waterY,
-                worldPos.Z + Mathf.Sin(angle) * 0.2f);
+                worldPos.X + Mathf.Cos(angle) * rOff,
+                waterY + (float)_rng.NextDouble() * 0.08f,
+                worldPos.Z + Mathf.Sin(angle) * rOff);
             b.Vel = new Vector3(Mathf.Cos(angle) * speed, up, Mathf.Sin(angle) * speed);
             b.Life = 1.0f;
-            b.Rate = 1.05f + (float)_rng.NextDouble() * 0.55f;
-            b.Scale = (0.95f + (float)_rng.NextDouble() * 0.60f) * Mathf.Lerp(0.85f, 1.25f, intensity * 0.55f);
+            b.Rate = isPlume
+                ? 1.15f + (float)_rng.NextDouble() * 0.65f
+                : 1.55f + (float)_rng.NextDouble() * 0.85f;
+            b.Scale = isPlume
+                ? (0.72f + (float)_rng.NextDouble() * 0.48f)
+                : (0.55f + (float)_rng.NextDouble() * 0.35f);
             b.Col = g.col;
             b.Row = g.row;
             b.Billboard = 1f;
         }
 
-        // Bold expanding ASCII ripple ring around the splash point on the water plane.
-        int ripples = Mathf.Clamp(Mathf.RoundToInt(8 * intensity), 6, 12);
+        // Fine concentric expanding ASCII ripple ring on the water plane.
+        int ripples = Mathf.Clamp(Mathf.RoundToInt(14 * intensity), 10, 20);
         for (int i = 0; i < ripples; i++)
         {
-            float angle = (i / (float)ripples) * Mathf.Tau + (float)_rng.NextDouble() * 0.35f;
-            float speed = (1.6f + (float)_rng.NextDouble() * 0.9f) * Mathf.Lerp(0.85f, 1.35f, intensity * 0.6f);
+            float angle = (i / (float)ripples) * Mathf.Tau + (float)_rng.NextDouble() * 0.20f;
+            float speed = (1.35f + (float)_rng.NextDouble() * 0.55f) * Mathf.Lerp(0.85f, 1.25f, intensity * 0.6f);
 
             ref var b = ref _bursts[_burstCursor];
             _burstCursor = (_burstCursor + 1) % _bursts.Length;
             b.Active = true;
-            b.Pos = new Vector3(worldPos.X + Mathf.Cos(angle) * 0.35f, waterY, worldPos.Z + Mathf.Sin(angle) * 0.35f);
+            b.Pos = new Vector3(worldPos.X + Mathf.Cos(angle) * 0.22f, waterY, worldPos.Z + Mathf.Sin(angle) * 0.22f);
             b.Vel = new Vector3(Mathf.Cos(angle) * speed, 0f, Mathf.Sin(angle) * speed);
             b.Life = 1.0f;
-            b.Rate = 0.95f + (float)_rng.NextDouble() * 0.30f;
-            b.Scale = (1.25f + (float)_rng.NextDouble() * 0.55f) * Mathf.Lerp(0.9f, 1.25f, intensity * 0.5f);
-            b.Col = i % 2 == 0 ? 5f : 4f; // '≈' and '~'
+            b.Rate = 1.05f + (float)_rng.NextDouble() * 0.35f;
+            b.Scale = 0.78f + (float)_rng.NextDouble() * 0.32f;
+            b.Col = (i % 3) switch { 0 => 4f, 1 => 3f, _ => 1f }; // '~', '-', '.'
             b.Row = 3f;
             b.Billboard = 0f;
         }
@@ -489,7 +502,7 @@ public partial class FreeGlyphFx : Node3D
             TransformFormat = MultiMesh.TransformFormatEnum.Transform3D,
             UseColors = true,
             UseCustomData = true,
-            Mesh = new QuadMesh { Size = new Vector2(0.58f, 0.86f), Material = mat },
+            Mesh = new QuadMesh { Size = new Vector2(0.24f, 0.36f), Material = mat },
             InstanceCount = BurstGlyphCount,
         };
         _bursts = new BurstGlyph[BurstGlyphCount];
@@ -531,33 +544,38 @@ public partial class FreeGlyphFx : Node3D
 
             if (b.Billboard > 0.5f)
             {
-                b.Vel.Y -= 11.0f * dt; // punchy gravity arc back toward the water
+                b.Vel.Y -= 12.5f * dt; // realistic gravity arc with subtle horizontal air drag
+                float drag = Mathf.Max(0f, 1f - 1.5f * dt);
+                b.Vel.X *= drag;
+                b.Vel.Z *= drag;
                 b.Pos += b.Vel * dt;
                 if (b.Pos.Y < waterY)
                 {
                     b.Pos.Y = waterY;
-                    b.Vel *= 0.2f;
+                    b.Vel.X *= 0.25f;
+                    b.Vel.Z *= 0.25f;
+                    b.Vel.Y = 0f;
+                    b.Life -= dt * 1.8f;
                 }
-                float s = b.Scale * (0.65f + 0.55f * b.Life);
+                float s = b.Scale * (0.55f + 0.55f * b.Life);
                 _burstMm.SetInstanceTransform(i, new Transform3D(Basis.FromScale(Vector3.One * s), b.Pos));
-                // Bright foam white-cyan at peak -> softer water blue as it fades.
                 var col = new Color(
-                    Mathf.Lerp(0.62f, 0.98f, b.Life),
-                    Mathf.Lerp(0.84f, 1.00f, b.Life),
+                    Mathf.Lerp(0.56f, 0.96f, b.Life),
+                    Mathf.Lerp(0.82f, 0.99f, b.Life),
                     1.0f,
-                    Mathf.Min(1f, b.Life * 1.45f));
+                    Mathf.Min(1f, b.Life * 1.4f));
                 _burstMm.SetInstanceColor(i, col);
-                float glyphCol = b.Life > 0.30f ? b.Col : 1f; // settle to '.' as droplet fades
-                float glyphRow = b.Life > 0.30f ? b.Row : 3f;
+                float glyphCol = b.Life > 0.35f ? b.Col : 1f; // settle to '.' as droplet fades
+                float glyphRow = b.Life > 0.35f ? b.Row : 3f;
                 _burstMm.SetInstanceCustomData(i, new Color(glyphCol, glyphRow, 1f, 0f));
             }
             else
             {
-                b.Pos += b.Vel * (dt * (0.40f + 0.60f * b.Life));
-                float s = b.Scale * (0.85f + (1f - b.Life) * 1.15f);
+                b.Pos += b.Vel * (dt * (0.35f + 0.65f * b.Life));
+                float s = b.Scale * (0.75f + (1f - b.Life) * 0.90f);
                 _burstMm.SetInstanceTransform(i, new Transform3D(flat.Scaled(Vector3.One * s), b.Pos));
-                _burstMm.SetInstanceColor(i, new Color(0.75f, 0.92f, 1.0f, b.Life * 0.88f));
-                float glyphCol = b.Life > 0.40f ? b.Col : 4f;
+                _burstMm.SetInstanceColor(i, new Color(0.72f, 0.90f, 1.0f, b.Life * 0.80f));
+                float glyphCol = b.Life > 0.40f ? b.Col : 1f;
                 _burstMm.SetInstanceCustomData(i, new Color(glyphCol, 3f, 0f, 0f));
             }
         }
