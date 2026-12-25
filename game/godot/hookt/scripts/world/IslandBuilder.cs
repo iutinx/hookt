@@ -49,6 +49,7 @@ public partial class IslandBuilder : Node3D
 
 		// Spawn FX, Player, FishingController, and Camera after MapQuery is populated.
 		AddChild(new FreeGlyphFx { Name = "FreeGlyphFx" });
+		AddChild(new WaterWaveFx { Name = "WaterWaveFx" });
 		AddChild(new Gameplay.PlayerController { Name = "Player" });
 		AddChild(new Gameplay.FishingController { Name = "FishingController" });
 		AddChild(new IsoCamera
