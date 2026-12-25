@@ -15,14 +15,18 @@ namespace Hookt.UI;
 public partial class FishingHud : Control
 {
     private FishingController? _fishing;
+    private PlayerController? _player;
     private Render.AsciiView? _view;
     private TitlePauseOverlay? _titlePause;
     private float _uiTime;
     private float _revealAnim;
     private FishingState _lastState = FishingState.Idle;
+    private string _currentLandmark = "";
+    private float _landmarkTimer;
 
     private Label _statusLine1 = null!;
     private Label _statusLine2 = null!;
+    private Label _landmarkLabel = null!;
     private Label _perfLabel = null!;
     private Label _prompt = null!;
     private Label _toast = null!;
@@ -51,6 +55,7 @@ public partial class FishingHud : Control
         MouseFilter = MouseFilterEnum.Ignore;
 
         BuildTopLeft();
+        BuildLandmarkBanner();
         BuildPerfLabel();
         BuildBottomPrompts();
         BuildChargeBar();
@@ -63,14 +68,51 @@ public partial class FishingHud : Control
         float dt = (float)delta;
         _uiTime += dt;
         _fishing ??= GetTree().GetFirstNodeInGroup("fishing_controller") as FishingController;
+        _player ??= GetTree().GetFirstNodeInGroup("player") as PlayerController;
         _view ??= GetTree().GetFirstNodeInGroup("ascii_view") as Render.AsciiView;
         _titlePause ??= GetTree().GetFirstNodeInGroup("title_pause_overlay") as TitlePauseOverlay;
         Visible = !(_titlePause?.IsInMainMenu ?? false);
         if (!Visible || _fishing == null || GameSession.Instance == null) return;
 
         UpdateTopLeft();
+        UpdateLandmark(dt);
         UpdatePerfOverlay();
         UpdateStatePanels(dt);
+    }
+
+    private void UpdateLandmark(float dt)
+    {
+        if (_player != null)
+        {
+            var p = _player.GlobalPosition;
+            string area = p switch
+            {
+                { X: > 17.5f } => "EAST ISLET",
+                { X: > 8.0f, Z: < -4.0f } => "CLIFF OVERLOOK",
+                { X: < -10.5f, Z: > 1.5f } => "SHELTERED COVE",
+                { X: < -4.5f, Z: < -6.5f } => "PINE GROVE",
+                { Z: > 10.5f } => "SOUTH PIER",
+                _ => "CAMPFIRE MEADOW",
+            };
+            if (area != _currentLandmark)
+            {
+                _currentLandmark = area;
+                _landmarkLabel.Text = $"—  {area}  —";
+                _landmarkTimer = 2.6f;
+            }
+        }
+
+        if (_landmarkTimer > 0f)
+        {
+            _landmarkTimer -= dt;
+            float alpha = Mathf.Clamp(_landmarkTimer, 0f, 1f);
+            _landmarkLabel.Visible = true;
+            _landmarkLabel.Modulate = new Color(1f, 1f, 1f, alpha);
+        }
+        else
+        {
+            _landmarkLabel.Visible = false;
+        }
     }
 
     private void UpdateTopLeft()
@@ -201,6 +243,22 @@ public partial class FishingHud : Control
         v.AddChild(_statusLine2);
         panel.AddChild(v);
         AddChild(panel);
+    }
+
+    private void BuildLandmarkBanner()
+    {
+        _landmarkLabel = UiTheme.MakeLabel("", 13, UiTheme.AccentCyan);
+        _landmarkLabel.HorizontalAlignment = HorizontalAlignment.Center;
+        _landmarkLabel.AnchorLeft = 0.5f;
+        _landmarkLabel.AnchorRight = 0.5f;
+        _landmarkLabel.AnchorTop = 0f;
+        _landmarkLabel.AnchorBottom = 0f;
+        _landmarkLabel.OffsetLeft = -180;
+        _landmarkLabel.OffsetRight = 180;
+        _landmarkLabel.OffsetTop = 18;
+        _landmarkLabel.OffsetBottom = 42;
+        _landmarkLabel.Visible = false;
+        AddChild(_landmarkLabel);
     }
 
     private void BuildPerfLabel()

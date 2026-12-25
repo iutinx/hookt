@@ -20,6 +20,7 @@ public partial class FreeGlyphFx : Node3D
     [Export] public int RainCount = 160;
     [Export] public int SplashCount = 32;
     [Export] public int BurstGlyphCount = 260;
+    [Export] public int FireflyCount = 28;
     [Export] public Vector3 FirePosition = new(-3f, 0.85f, 4f);
 
     private WorldLighting? _lighting;
@@ -27,8 +28,8 @@ public partial class FreeGlyphFx : Node3D
     private Node3D? _player;
     private ShaderMaterial _grassMat = null!;
     private MultiMesh _grassMm = null!;
-    private MultiMesh _sparkMm = null!, _rainMm = null!, _splashMm = null!, _burstMm = null!;
-    private MultiMeshInstance3D _rainNode = null!, _splashNode = null!;
+    private MultiMesh _sparkMm = null!, _rainMm = null!, _splashMm = null!, _burstMm = null!, _fireflyMm = null!;
+    private MultiMeshInstance3D _rainNode = null!, _splashNode = null!, _fireflyNode = null!;
 
     public float GrassDensity { get; private set; } = 1.0f;
 
@@ -42,6 +43,7 @@ public partial class FreeGlyphFx : Node3D
     private struct Spark { public Vector3 Pos, Vel; public float Life, Rate; }
     private struct Drop { public Vector3 Pos; public float Speed, Len; }
     private struct Splash { public Vector3 Pos; public float Life, Rate; }
+    private struct Firefly { public Vector3 Anchor; public float Phase, Speed, Radius; }
     private struct BurstGlyph
     {
         public Vector3 Pos, Vel;
@@ -53,6 +55,7 @@ public partial class FreeGlyphFx : Node3D
     private Spark[] _sparks = [];
     private Drop[] _drops = [];
     private Splash[] _splashes = [];
+    private Firefly[] _fireflies = [];
     private BurstGlyph[] _bursts = [];
     private int _burstCursor;
     private readonly Random _rng = new(42);
@@ -69,6 +72,7 @@ public partial class FreeGlyphFx : Node3D
         BuildRain();
         BuildSplashes();
         BuildBurstGlyphs();
+        BuildFireflies();
     }
 
     public override void _PhysicsProcess(double delta)
@@ -123,6 +127,7 @@ public partial class FreeGlyphFx : Node3D
 
         UpdateSparks(dt);
         UpdateBurstGlyphs(dt);
+        UpdateFireflies(day);
         if (!_weatherLocked && GameSession.Instance != null)
         {
             _weatherTimer -= dt;
@@ -621,6 +626,65 @@ public partial class FreeGlyphFx : Node3D
                 float glyphCol = b.Life > 0.40f ? b.Col : 1f;
                 _burstMm.SetInstanceCustomData(i, new Color(glyphCol, 3f, 0f, 0f));
             }
+        }
+    }
+
+    private void BuildFireflies()
+    {
+        var mat = MakeFxGlyphMaterial();
+        _fireflyMm = new MultiMesh
+        {
+            TransformFormat = MultiMesh.TransformFormatEnum.Transform3D,
+            UseColors = true,
+            UseCustomData = true,
+            Mesh = new QuadMesh { Size = new Vector2(0.24f, 0.36f), Material = mat },
+            InstanceCount = FireflyCount,
+        };
+        _fireflies = new Firefly[FireflyCount];
+        for (int i = 0; i < FireflyCount; i++)
+        {
+            float x = -14f + (float)_rng.NextDouble() * 34f;
+            float z = -12f + (float)_rng.NextDouble() * 22f;
+            float y = MathF.Max(0.45f, OrganicTerrainBuilder.SampleHeight(x, z)) + 0.55f + (float)_rng.NextDouble() * 1.15f;
+            _fireflies[i] = new Firefly
+            {
+                Anchor = new Vector3(x, y, z),
+                Phase = (float)_rng.NextDouble() * Mathf.Tau,
+                Speed = 0.55f + (float)_rng.NextDouble() * 0.65f,
+                Radius = 0.6f + (float)_rng.NextDouble() * 1.1f,
+            };
+        }
+
+        _fireflyNode = new MultiMeshInstance3D
+        {
+            Name = "NightFireflies",
+            Multimesh = _fireflyMm,
+            Layers = GlyphTag.FxLayer,
+            CastShadow = GeometryInstance3D.ShadowCastingSetting.Off,
+        };
+        AddChild(_fireflyNode);
+    }
+
+    private void UpdateFireflies(float dayFactor)
+    {
+        float nightVis = Mathf.Clamp(1f - dayFactor * 1.6f, 0f, 1f);
+        _fireflyNode.Visible = nightVis > 0.02f;
+        if (!_fireflyNode.Visible) return;
+
+        for (int i = 0; i < FireflyCount; i++)
+        {
+            ref var ff = ref _fireflies[i];
+            float t = _time * ff.Speed + ff.Phase;
+            var pos = ff.Anchor + new Vector3(
+                Mathf.Sin(t) * ff.Radius,
+                Mathf.Sin(t * 1.7f + 0.5f) * 0.28f,
+                Mathf.Cos(t * 0.85f) * ff.Radius);
+            float pulse = 0.30f + 0.70f * (0.5f + 0.5f * Mathf.Sin(t * 2.4f));
+            float s = 0.65f + 0.35f * pulse;
+            _fireflyMm.SetInstanceTransform(i, new Transform3D(Basis.FromScale(Vector3.One * s), pos));
+            _fireflyMm.SetInstanceColor(i, new Color(0.95f, 0.96f, 0.52f, pulse * nightVis * 0.85f));
+            // Row 7 (fire): col 4='*' when bright, col 1='.' when dim.
+            _fireflyMm.SetInstanceCustomData(i, new Color(pulse > 0.62f ? 4f : 1f, 7f, 1f, 0f));
         }
     }
 
