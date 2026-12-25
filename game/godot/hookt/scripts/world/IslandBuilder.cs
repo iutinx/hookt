@@ -24,7 +24,7 @@ public partial class IslandBuilder : Node3D
 		_map = new MapQuery
 		{
 			Name = "MapQuery",
-			SpawnPosition = new Vector3(4.0f, 0.28f, 13.5f),
+			SpawnPosition = new Vector3(4.0f, 0.35f, 13.5f),
 			ScenicCenter = new Vector3(1.5f, 0f, 4.5f),
 		};
 		AddChild(_map);
@@ -79,26 +79,26 @@ public partial class IslandBuilder : Node3D
 
 	private void BuildDocksAndBridge()
 	{
-		// Main South Pier (top y = 0.28)
-		AddSurface("MainPier", new Vector3(3.8f, 0.22f, 12.5f), new Vector3(4.0f, 0.17f, 15.8f), "6b4a2b", GlyphMat.Wood);
+		// Main South Pier: z in [6.5, 21.5] — anchored 2.5u solidly into the south beach (top y = 0.35).
+		AddSurface("MainPier", new Vector3(3.8f, 0.24f, 15.0f), new Vector3(4.0f, 0.23f, 14.0f), "6b4a2b", GlyphMat.Wood);
 		for (int i = 0; i < 6; i++)
 		{
 			float px = i % 2 == 0 ? 2.3f : 5.7f;
 			float pz = 11.5f + (i / 2) * 4.5f;
-			AddDecorBox($"PierPost{i}", new Vector3(0.32f, 1.5f, 0.32f), new Vector3(px, -0.18f, pz), "4a331e", GlyphMat.Wood);
+			AddDecorBox($"PierPost{i}", new Vector3(0.32f, 1.5f, 0.32f), new Vector3(px, -0.15f, pz), "4a331e", GlyphMat.Wood);
 		}
 
-		// West Cove Jetty (top y = 0.28)
-		AddSurface("WestJetty", new Vector3(5.2f, 0.20f, 2.2f), new Vector3(-13.2f, 0.18f, 5.5f), "684829", GlyphMat.Wood);
-		AddDecorBox("WestJettyPost1", new Vector3(0.28f, 1.4f, 0.28f), new Vector3(-15.4f, -0.2f, 4.6f), "4a331e", GlyphMat.Wood);
-		AddDecorBox("WestJettyPost2", new Vector3(0.28f, 1.4f, 0.28f), new Vector3(-15.4f, -0.2f, 6.4f), "4a331e", GlyphMat.Wood);
+		// West Cove Jetty: x in [-16.0, -8.0] — anchored 2.5u solidly into dry land (top y = 0.35).
+		AddSurface("WestJetty", new Vector3(8.0f, 0.22f, 2.4f), new Vector3(-12.0f, 0.24f, 5.5f), "684829", GlyphMat.Wood);
+		AddDecorBox("WestJettyPost1", new Vector3(0.28f, 1.4f, 0.28f), new Vector3(-15.5f, -0.15f, 4.5f), "4a331e", GlyphMat.Wood);
+		AddDecorBox("WestJettyPost2", new Vector3(0.28f, 1.4f, 0.28f), new Vector3(-15.5f, -0.15f, 6.5f), "4a331e", GlyphMat.Wood);
 
-		// East Wooden Footbridge across the water channel to the East Islet (top y = 0.28)
-		AddSurface("EastBridge", new Vector3(9.6f, 0.22f, 2.6f), new Vector3(15.2f, 0.17f, 6.8f), "725030", GlyphMat.Wood);
+		// East Wooden Footbridge: x in [7.5, 20.5] — anchored 2+ units into both mainland and East Islet (top y = 0.35).
+		AddSurface("EastBridge", new Vector3(13.0f, 0.24f, 2.8f), new Vector3(14.0f, 0.23f, 6.8f), "725030", GlyphMat.Wood);
 		for (int i = 0; i < 4; i++)
 		{
-			float bx = i < 2 ? 12.5f : 17.8f;
-			float bz = i % 2 == 0 ? 5.7f : 7.9f;
+			float bx = i < 2 ? 12.2f : 16.6f;
+			float bz = i % 2 == 0 ? 5.6f : 8.0f;
 			AddDecorBox($"BridgePost{i}", new Vector3(0.30f, 1.5f, 0.30f), new Vector3(bx, -0.15f, bz), "4a331e", GlyphMat.Wood);
 		}
 	}
@@ -113,9 +113,9 @@ public partial class IslandBuilder : Node3D
 		AddPropOnGround("MerchantStall", MapPropKind.MerchantStall, 5.2f, 2.6f, rotYDeg: -15f);
 
 		// Lantern Posts marking piers, bridge, and cliff overlook
-		AddProp("PierLantern", MapPropKind.LanternPost, new Vector3(5.5f, 0.28f, 21.2f), rotYDeg: 180f);
-		AddProp("CoveLantern", MapPropKind.LanternPost, new Vector3(-11.4f, 0.28f, 4.7f), rotYDeg: 180f);
-		AddProp("BridgeLantern", MapPropKind.LanternPost, new Vector3(11.2f, 0.28f, 7.9f));
+		AddProp("PierLantern", MapPropKind.LanternPost, new Vector3(5.5f, 0.35f, 20.8f), rotYDeg: 180f);
+		AddProp("CoveLantern", MapPropKind.LanternPost, new Vector3(-15.3f, 0.35f, 4.6f), rotYDeg: 180f);
+		AddProp("BridgeLantern", MapPropKind.LanternPost, new Vector3(9.6f, 0.35f, 8.0f));
 		AddPropOnGround("CliffLantern", MapPropKind.LanternPost, 16.0f, -11.5f, rotYDeg: -90f);
 
 		// Trees (NW Pine Grove, Central Meadow framing, West Cove Knoll, East Islet)
