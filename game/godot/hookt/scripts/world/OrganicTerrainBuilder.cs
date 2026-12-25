@@ -212,15 +212,16 @@ public static class OrganicTerrainBuilder
     private static void AddTerrainMesh(Node3D parent, MapQuery map, string name, ArrayMesh mesh, GlyphMat mat, bool spawnGrass)
     {
         if (mesh.GetSurfaceCount() == 0) return;
+        var shaderMat = new ShaderMaterial
+        {
+            Shader = GD.Load<Shader>("res://render/shaders/world_terrain.gdshader"),
+        };
+        shaderMat.SetShaderParameter("water_y", MapQuery.WaterY);
         var mi = new MeshInstance3D
         {
             Name = name,
             Mesh = mesh,
-            MaterialOverride = new StandardMaterial3D
-            {
-                VertexColorUseAsAlbedo = true,
-                Roughness = 1f,
-            },
+            MaterialOverride = shaderMat,
         };
         parent.AddChild(mi);
         GlyphTag.Tag(mi, mat);
