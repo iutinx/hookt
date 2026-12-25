@@ -15,7 +15,8 @@ public partial class FreeGlyphFx : Node3D
 {
     [Export] public bool RainEnabled = true;
     [Export] public float WindStrength = 1.0f;
-    [Export] public int GrassCount = 1600;
+    [Export] public int GrassCount = 3400;
+    [Export] public int DewSpeckCount = 190;
     [Export] public int SparkCount = 44;
     [Export] public int RainCount = 160;
     [Export] public int SplashCount = 32;
@@ -28,6 +29,7 @@ public partial class FreeGlyphFx : Node3D
     private Node3D? _player;
     private ShaderMaterial _grassMat = null!;
     private MultiMesh _grassMm = null!;
+    private MultiMesh _dewMm = null!;
     private MultiMesh _sparkMm = null!, _rainMm = null!, _splashMm = null!, _burstMm = null!, _fireflyMm = null!;
     private MultiMeshInstance3D _rainNode = null!, _splashNode = null!, _fireflyNode = null!;
 
@@ -38,6 +40,8 @@ public partial class FreeGlyphFx : Node3D
         GrassDensity = Mathf.Clamp(density, 0f, 1f);
         if (_grassMm != null)
             _grassMm.VisibleInstanceCount = Mathf.RoundToInt(GrassCount * GrassDensity);
+        if (_dewMm != null)
+            _dewMm.VisibleInstanceCount = Mathf.RoundToInt(DewSpeckCount * GrassDensity);
     }
 
     private struct Spark { public Vector3 Pos, Vel; public float Life, Rate; }
@@ -151,8 +155,7 @@ public partial class FreeGlyphFx : Node3D
     private void BuildGrass()
     {
         _grassMat = new ShaderMaterial { Shader = GD.Load<Shader>("res://render/shaders/grass_blade.gdshader") };
-        _grassMat.SetShaderParameter("atlas", GD.Load<Texture2D>("res://render/glyph_atlas.png"));
-        var quad = new QuadMesh { Size = new Vector2(0.32f, 0.54f), Material = _grassMat };
+        var quad = new QuadMesh { Size = new Vector2(0.062f, 1.0f), Material = _grassMat };
         var mm = new MultiMesh
         {
             TransformFormat = MultiMesh.TransformFormatEnum.Transform3D,
@@ -162,17 +165,14 @@ public partial class FreeGlyphFx : Node3D
             InstanceCount = GrassCount,
         };
 
+        // Velvety dark-emerald meadow palette matching the reference screenshots.
         Color[] greens =
         [
-            new(52 / 255f, 138 / 255f, 88 / 255f),
-            new(44 / 255f, 154 / 255f, 96 / 255f),
-            new(78 / 255f, 142 / 255f, 76 / 255f),
-            new(62 / 255f, 124 / 255f, 82 / 255f),
+            new(26 / 255f, 68 / 255f, 40 / 255f),
+            new(32 / 255f, 82 / 255f, 48 / 255f),
+            new(42 / 255f, 78 / 255f, 42 / 255f),
+            new(22 / 255f, 58 / 255f, 36 / 255f),
         ];
-
-        // Row 6 (grass) ramp: " .,'\";vwW" -> cols 1='.', 2=',', 3='\'', 4='"', 5=';', 6='v', 7='w', 8='W'
-        float[] lushCols = [5f, 6f, 7f, 8f, 4f];
-        float[] softCols = [1f, 2f, 3f, 5f, 6f];
 
         var mq = MapQuery.Instance;
         var grassSurfaces = mq?.GrassSurfaces;
@@ -182,6 +182,8 @@ public partial class FreeGlyphFx : Node3D
             for (int s = 0; s < grassSurfaces.Count; s++)
                 totalArea += grassSurfaces[s].Area;
         }
+
+        var dewPositions = new System.Collections.Generic.List<Vector3>(DewSpeckCount);
 
         for (int i = 0; i < GrassCount; i++)
         {
@@ -195,9 +197,10 @@ public partial class FreeGlyphFx : Node3D
                 {
                     if (mq.TrySampleTrimeshGrassPoint(_rng, out pos))
                     {
-                        pos.Y -= 0.01f;
+                        pos.Y -= 0.02f;
                         patch = GrassPatchWeight(pos.X, pos.Z);
-                        if (_rng.NextDouble() <= Mathf.Lerp(0.32f, 1.0f, patch))
+                        // Organic soft fadeout pockets reveal the underlying ASCII ground without bald holes.
+                        if (_rng.NextDouble() <= Mathf.Lerp(0.18f, 1.0f, patch))
                         {
                             placed = true;
                             break;
@@ -215,10 +218,10 @@ public partial class FreeGlyphFx : Node3D
                         if (pick <= acc) { chosen = s; break; }
                     }
                     pos = grassSurfaces[chosen].RandomPointOnTop(_rng, edgeInset: 0.30f);
-                    pos.Y -= 0.01f;
+                    pos.Y -= 0.02f;
                     patch = GrassPatchWeight(pos.X, pos.Z);
                     bool blocked = mq != null ? mq.IsBlockedByObstacle(pos.X, pos.Z, pad: 0.35f) : IsBlockedForGrass(pos.X, pos.Z);
-                    if (!blocked && _rng.NextDouble() <= Mathf.Lerp(0.32f, 1.0f, patch))
+                    if (!blocked && _rng.NextDouble() <= Mathf.Lerp(0.18f, 1.0f, patch))
                     {
                         placed = true;
                         break;
@@ -230,7 +233,7 @@ public partial class FreeGlyphFx : Node3D
                     float z = -4.75f + (float)_rng.NextDouble() * 7.5f;
                     pos = new Vector3(x, 0.54f, z);
                     patch = GrassPatchWeight(pos.X, pos.Z);
-                    if (!IsBlockedForGrass(x, z) && _rng.NextDouble() <= Mathf.Lerp(0.32f, 1.0f, patch))
+                    if (!IsBlockedForGrass(x, z) && _rng.NextDouble() <= Mathf.Lerp(0.18f, 1.0f, patch))
                     {
                         placed = true;
                         break;
@@ -243,19 +246,20 @@ public partial class FreeGlyphFx : Node3D
             {
                 mm.SetInstanceTransform(i, new Transform3D(Basis.FromScale(Vector3.Zero), Vector3.Zero));
                 mm.SetInstanceColor(i, Colors.Transparent);
-                mm.SetInstanceCustomData(i, new Color(0f, 0f, 1f, 0f));
+                mm.SetInstanceCustomData(i, new Color(0f, 0f, 0f, 0f));
                 continue;
             }
 
             mm.SetInstanceTransform(i, new Transform3D(Basis.Identity, pos));
             mm.SetInstanceColor(i, greens[_rng.Next(greens.Length)]);
             float phase = (float)_rng.NextDouble();
-            float scale = Mathf.Lerp(0.55f, 1.05f, patch) * (0.82f + (float)_rng.NextDouble() * 0.36f);
-            float col = patch > 0.45f
-                ? lushCols[_rng.Next(lushCols.Length)]
-                : softCols[_rng.Next(softCols.Length)];
-            float alpha = Mathf.Lerp(0.36f, 0.92f, patch) * (0.85f + (float)_rng.NextDouble() * 0.15f);
-            mm.SetInstanceCustomData(i, new Color(phase, scale, col, alpha));
+            float len = Mathf.Lerp(0.18f, 0.44f, patch) * (0.78f + (float)_rng.NextDouble() * 0.44f);
+            float lean = ((float)_rng.NextDouble() * 2f - 1f);
+            float alpha = Mathf.Lerp(0.30f, 0.94f, patch);
+            mm.SetInstanceCustomData(i, new Color(phase, len, lean, alpha));
+
+            if (dewPositions.Count < DewSpeckCount && patch > 0.35f && _rng.NextDouble() < 0.08)
+                dewPositions.Add(pos + new Vector3(0f, len * 0.72f, 0f));
         }
 
         _grassMm = mm;
@@ -265,6 +269,43 @@ public partial class FreeGlyphFx : Node3D
         {
             Name = "GrassBlades",
             Multimesh = mm,
+            Layers = GlyphTag.FxLayer,
+            CastShadow = GeometryInstance3D.ShadowCastingSetting.Off,
+        });
+
+        // Delicate pale-white/cream ASCII flower & dew specks ('o', '.') scattered over the grass carpet.
+        var dewMat = MakeFxGlyphMaterial();
+        _dewMm = new MultiMesh
+        {
+            TransformFormat = MultiMesh.TransformFormatEnum.Transform3D,
+            UseColors = true,
+            UseCustomData = true,
+            Mesh = new QuadMesh { Size = new Vector2(0.18f, 0.24f), Material = dewMat },
+            InstanceCount = DewSpeckCount,
+        };
+        var hidden = new Transform3D(Basis.FromScale(Vector3.Zero), Vector3.Zero);
+        for (int i = 0; i < DewSpeckCount; i++)
+        {
+            if (i >= dewPositions.Count)
+            {
+                _dewMm.SetInstanceTransform(i, hidden);
+                _dewMm.SetInstanceColor(i, Colors.Transparent);
+                continue;
+            }
+            float sc = 0.65f + (float)_rng.NextDouble() * 0.50f;
+            _dewMm.SetInstanceTransform(i, new Transform3D(Basis.FromScale(Vector3.One * sc), dewPositions[i]));
+            bool isCircle = i % 3 == 0;
+            var tint = isCircle ? new Color(0.88f, 0.94f, 0.90f, 0.80f) : new Color(0.82f, 0.90f, 0.86f, 0.68f);
+            _dewMm.SetInstanceColor(i, tint);
+            // Row 2 col 11='o', Row 3 col 1='.'
+            _dewMm.SetInstanceCustomData(i, new Color(isCircle ? 11f : 1f, isCircle ? 2f : 3f, 1f, 0f));
+        }
+        _dewMm.VisibleInstanceCount = Mathf.RoundToInt(DewSpeckCount * GrassDensity);
+
+        AddChild(new MultiMeshInstance3D
+        {
+            Name = "GrassDewSpecks",
+            Multimesh = _dewMm,
             Layers = GlyphTag.FxLayer,
             CastShadow = GeometryInstance3D.ShadowCastingSetting.Off,
         });
