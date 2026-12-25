@@ -59,16 +59,25 @@ public partial class FreeGlyphFx : Node3D
     private float _time;
     private float _weatherTimer = 45f;
     private bool _weatherLocked;
+    private bool _grassBuilt;
 
     public override void _Ready()
     {
         AddToGroup("free_glyph_fx");
         ParseCliArgs();
-        BuildGrass();
         BuildSparks();
         BuildRain();
         BuildSplashes();
         BuildBurstGlyphs();
+    }
+
+    public override void _PhysicsProcess(double delta)
+    {
+        if (!_grassBuilt)
+        {
+            _grassBuilt = true;
+            BuildGrass();
+        }
     }
 
     public override void _UnhandledKeyInput(InputEvent e)
@@ -102,12 +111,15 @@ public partial class FreeGlyphFx : Node3D
             ? MapQuery.Instance.NearestFire(_player.GlobalPosition)
             : FirePosition;
 
-        _grassMat.SetShaderParameter("wind_strength", WindStrength);
-        _grassMat.SetShaderParameter("fire_flicker", flicker);
-        _grassMat.SetShaderParameter("day_factor", day);
-        _grassMat.SetShaderParameter("fire_pos", activeFire);
-        if (_player != null)
-            _grassMat.SetShaderParameter("player_pos", _player.GlobalPosition);
+        if (_grassMat != null)
+        {
+            _grassMat.SetShaderParameter("wind_strength", WindStrength);
+            _grassMat.SetShaderParameter("fire_flicker", flicker);
+            _grassMat.SetShaderParameter("day_factor", day);
+            _grassMat.SetShaderParameter("fire_pos", activeFire);
+            if (_player != null)
+                _grassMat.SetShaderParameter("player_pos", _player.GlobalPosition);
+        }
 
         UpdateSparks(dt);
         UpdateBurstGlyphs(dt);
@@ -170,10 +182,24 @@ public partial class FreeGlyphFx : Node3D
         {
             Vector3 pos = Vector3.Zero;
             float patch = 0.5f;
+            bool placed = false;
             int tries = 0;
             do
             {
-                if (grassSurfaces != null && grassSurfaces.Count > 0 && totalArea > 0f)
+                if (mq != null && mq.HasTrimeshGrass)
+                {
+                    if (mq.TrySampleTrimeshGrassPoint(_rng, out pos))
+                    {
+                        pos.Y -= 0.01f;
+                        patch = GrassPatchWeight(pos.X, pos.Z);
+                        if (_rng.NextDouble() <= Mathf.Lerp(0.32f, 1.0f, patch))
+                        {
+                            placed = true;
+                            break;
+                        }
+                    }
+                }
+                else if (grassSurfaces != null && grassSurfaces.Count > 0 && totalArea > 0f)
                 {
                     float pick = (float)_rng.NextDouble() * totalArea;
                     float acc = 0f;
@@ -185,19 +211,36 @@ public partial class FreeGlyphFx : Node3D
                     }
                     pos = grassSurfaces[chosen].RandomPointOnTop(_rng, edgeInset: 0.30f);
                     pos.Y -= 0.01f;
+                    patch = GrassPatchWeight(pos.X, pos.Z);
+                    bool blocked = mq != null ? mq.IsBlockedByObstacle(pos.X, pos.Z, pad: 0.35f) : IsBlockedForGrass(pos.X, pos.Z);
+                    if (!blocked && _rng.NextDouble() <= Mathf.Lerp(0.32f, 1.0f, patch))
+                    {
+                        placed = true;
+                        break;
+                    }
                 }
                 else
                 {
                     float x = -5.75f + (float)_rng.NextDouble() * 9.5f;
                     float z = -4.75f + (float)_rng.NextDouble() * 7.5f;
                     pos = new Vector3(x, 0.54f, z);
+                    patch = GrassPatchWeight(pos.X, pos.Z);
+                    if (!IsBlockedForGrass(x, z) && _rng.NextDouble() <= Mathf.Lerp(0.32f, 1.0f, patch))
+                    {
+                        placed = true;
+                        break;
+                    }
                 }
-                patch = GrassPatchWeight(pos.X, pos.Z);
                 tries++;
-                bool blocked = mq != null ? mq.IsBlockedByObstacle(pos.X, pos.Z, pad: 0.35f) : IsBlockedForGrass(pos.X, pos.Z);
-                if (!blocked && _rng.NextDouble() <= Mathf.Lerp(0.32f, 1.0f, patch))
-                    break;
-            } while (tries < 8);
+            } while (tries < 14);
+
+            if (!placed)
+            {
+                mm.SetInstanceTransform(i, new Transform3D(Basis.FromScale(Vector3.Zero), Vector3.Zero));
+                mm.SetInstanceColor(i, Colors.Transparent);
+                mm.SetInstanceCustomData(i, new Color(0f, 0f, 1f, 0f));
+                continue;
+            }
 
             mm.SetInstanceTransform(i, new Transform3D(Basis.Identity, pos));
             mm.SetInstanceColor(i, greens[_rng.Next(greens.Length)]);

@@ -1,4 +1,5 @@
 #nullable enable
+using System;
 using System.Collections.Generic;
 using Godot;
 using Hookt.Render;
@@ -7,12 +8,17 @@ namespace Hookt.World;
 
 /// <summary>
 /// Scene-driven spatial query registry for the active island.
-/// Terrain blocks, docks, bridges, obstacles, campfires, and fishing zones register themselves
-/// from the Godot scene tree so zero island coordinates are hardcoded in gameplay or FX scripts.
+/// Supports BOTH:
+///  1. Godot 3D Physics trimesh colliders (organic sculpted terrain, Blender .glb maps, curved slopes & cliffs)
+///  2. Analytical box/cylinder surfaces (docks, bridges, modular props)
 /// </summary>
-public partial class MapQuery : Node
+public partial class MapQuery : Node3D
 {
     public const float WaterY = -0.5f;
+    public const uint WalkablePhysicsLayer = 1u << 0;
+    public const uint ObstaclePhysicsLayer = 1u << 1;
+    public const uint GrassPhysicsLayer = 1u << 2;
+
     public static MapQuery? Instance { get; private set; }
 
     public readonly struct WalkableSurface
@@ -49,7 +55,7 @@ public partial class MapQuery : Node
             return false;
         }
 
-        public Vector3 RandomPointOnTop(System.Random rng, float edgeInset = 0.25f)
+        public Vector3 RandomPointOnTop(Random rng, float edgeInset = 0.25f)
         {
             float hx = Mathf.Max(0.1f, HalfExtents.X - edgeInset);
             float hz = Mathf.Max(0.1f, HalfExtents.Z - edgeInset);
@@ -108,14 +114,19 @@ public partial class MapQuery : Node
 
     private readonly List<WalkableSurface> _walkables = new();
     private readonly List<WalkableSurface> _grassSurfaces = new();
+    private readonly List<Aabb> _grassMeshBounds = new();
     private readonly List<ObstacleVolume> _obstacles = new();
     private readonly List<ZoneVolume> _zones = new();
     private readonly List<Vector3> _fires = new();
+    private bool _hasTrimeshWalkables;
+    private bool _hasTrimeshObstacles;
 
     public IReadOnlyList<WalkableSurface> GrassSurfaces => _grassSurfaces;
+    public IReadOnlyList<Aabb> GrassMeshBounds => _grassMeshBounds;
     public IReadOnlyList<Vector3> FirePositions => _fires;
-    public Vector3 SpawnPosition { get; set; } = new(4.8f, 0.25f, 7.2f);
-    public Vector3 ScenicCenter { get; set; } = new(0f, 0f, 2f);
+    public bool HasTrimeshGrass => _grassMeshBounds.Count > 0;
+    public Vector3 SpawnPosition { get; set; } = new(4.0f, 0.28f, 13.5f);
+    public Vector3 ScenicCenter { get; set; } = new(1.5f, 0f, 4.5f);
 
     public override void _EnterTree()
     {
@@ -135,6 +146,39 @@ public partial class MapQuery : Node
         if (spawnGrass) _grassSurfaces.Add(s);
     }
 
+    /// <summary>
+    /// Builds a Godot 3D trimesh StaticBody3D for an organic/sculpted MeshInstance3D (e.g. Blender .glb
+    /// or heightfield terrain) so walking, slopes, shoreline detection, and grass raycasts conform to its exact shape.
+    /// </summary>
+    public void RegisterTrimesh(MeshInstance3D mi, bool walkable, bool obstacle, bool spawnGrass)
+    {
+        if (mi.Mesh == null) return;
+        uint mask = 0;
+        if (walkable) { mask |= WalkablePhysicsLayer; _hasTrimeshWalkables = true; }
+        if (obstacle) { mask |= ObstaclePhysicsLayer; _hasTrimeshObstacles = true; }
+        if (spawnGrass) { mask |= GrassPhysicsLayer; }
+        if (mask == 0) return;
+
+        var shape = mi.Mesh.CreateTrimeshShape();
+        if (shape == null) return;
+
+        var body = new StaticBody3D
+        {
+            Name = "MapCollider",
+            CollisionLayer = mask,
+            CollisionMask = 0,
+        };
+        body.AddChild(new CollisionShape3D { Shape = shape });
+        mi.AddChild(body);
+
+        if (spawnGrass)
+        {
+            var localAabb = mi.Mesh.GetAabb();
+            var worldAabb = mi.GlobalTransform * localAabb;
+            _grassMeshBounds.Add(worldAabb);
+        }
+    }
+
     public void RegisterObstacle(Node3D node, Vector3 halfExtents, bool isCylinder = false)
         => _obstacles.Add(new ObstacleVolume(node, halfExtents, isCylinder));
 
@@ -147,6 +191,10 @@ public partial class MapQuery : Node
     {
         for (int i = 0; i < _obstacles.Count; i++)
             if (_obstacles[i].BlocksXZ(x, z, pad)) return true;
+
+        if (_hasTrimeshObstacles && RaycastLayer(x, z, ObstaclePhysicsLayer, out _, out _))
+            return true;
+
         return false;
     }
 
@@ -154,6 +202,7 @@ public partial class MapQuery : Node
     {
         bool found = false;
         float bestY = float.NegativeInfinity;
+
         for (int i = 0; i < _walkables.Count; i++)
         {
             if (_walkables[i].ContainsXZ(x, z, margin, out float y) && y <= currentY + maxStepUp && y > bestY)
@@ -162,6 +211,17 @@ public partial class MapQuery : Node
                 found = true;
             }
         }
+
+        if (_hasTrimeshWalkables && RaycastLayer(x, z, WalkablePhysicsLayer, out var hitPos, out var hitNormal))
+        {
+            // Must be above water, not too steep (blocks sheer cliff faces), and within step-up reach.
+            if (hitPos.Y > WaterY + 0.04f && hitNormal.Y >= 0.58f && hitPos.Y <= currentY + maxStepUp && hitPos.Y > bestY)
+            {
+                bestY = hitPos.Y;
+                found = true;
+            }
+        }
+
         topY = found ? bestY : WaterY;
         return found;
     }
@@ -183,12 +243,16 @@ public partial class MapQuery : Node
     {
         for (int i = 0; i < _walkables.Count; i++)
             if (_walkables[i].ContainsXZ(x, z, margin: 0f, out _)) return false;
+
+        if (_hasTrimeshWalkables && RaycastLayer(x, z, WalkablePhysicsLayer, out var hitPos, out _))
+        {
+            if (hitPos.Y > WaterY + 0.02f) return false;
+        }
         return true;
     }
 
-    public bool IsNearWater(float x, float z, float radius = 3.2f)
+    public bool IsNearWater(float x, float z, float radius = 3.4f)
     {
-        // 8-direction ring check works on any coastline, cove, dock, bridge, or cliff overlook.
         for (int i = 0; i < 8; i++)
         {
             float a = i * (Mathf.Tau / 8f);
@@ -196,6 +260,29 @@ public partial class MapQuery : Node
                 return true;
         }
         return false;
+    }
+
+    /// <summary>
+    /// Picks a random surface point on any grass-tagged trimesh via downward physics raycast.
+    /// Automatically conforms to curved shorelines, hills, and slopes.
+    /// </summary>
+    public bool TrySampleTrimeshGrassPoint(Random rng, out Vector3 worldPos)
+    {
+        worldPos = Vector3.Zero;
+        if (_grassMeshBounds.Count == 0) return false;
+
+        var box = _grassMeshBounds[rng.Next(_grassMeshBounds.Count)];
+        float x = box.Position.X + (float)rng.NextDouble() * box.Size.X;
+        float z = box.Position.Z + (float)rng.NextDouble() * box.Size.Z;
+        if (!RaycastLayer(x, z, GrassPhysicsLayer, out var hitPos, out var hitNormal))
+            return false;
+        if (hitPos.Y <= WaterY + 0.12f || hitNormal.Y < 0.72f)
+            return false;
+        if (IsBlockedByObstacle(hitPos.X, hitPos.Z, pad: 0.35f))
+            return false;
+
+        worldPos = hitPos;
+        return true;
     }
 
     public string? GetZoneAt(float x, float z)
@@ -220,5 +307,27 @@ public partial class MapQuery : Node
             }
         }
         return best;
+    }
+
+    private bool RaycastLayer(float x, float z, uint collisionMask, out Vector3 hitPos, out Vector3 hitNormal)
+    {
+        hitPos = Vector3.Zero;
+        hitNormal = Vector3.Up;
+        var world3d = GetWorld3D();
+        if (world3d == null) return false;
+
+        var space = world3d.DirectSpaceState;
+        if (space == null) return false;
+
+        var query = PhysicsRayQueryParameters3D.Create(
+            new Vector3(x, 30f, z),
+            new Vector3(x, -10f, z),
+            collisionMask);
+        var hit = space.IntersectRay(query);
+        if (hit.Count == 0) return false;
+
+        hitPos = hit["position"].AsVector3();
+        hitNormal = hit["normal"].AsVector3();
+        return true;
     }
 }
