@@ -26,6 +26,8 @@ uniform float outline_strength = 0.6;
 uniform float highlight_boost = 0.38;
 uniform float day_factor = 0.0; // 0 = night, 1 = day (drives auto-exposure & contrast)
 uniform vec3 bg_color : source_color = vec3(0.02, 0.03, 0.07);
+uniform bool transparent_bg = false;
+uniform float global_alpha = 1.0;
 uniform int debug_view = 0; // 0 glyphs, 1 material ids, 2 raw scene
 
 vec3 scene_at(sampler2D tex, vec2 cell, vec2 off) {
@@ -65,6 +67,9 @@ void fragment() {
 
 	vec3 idc = sample_id(cell);
 	int mat = decode_mat(idc.r);
+	if (transparent_bg && mat == 0) {
+		discard;
+	}
 	float depth = idc.g;
 	float up_n = idc.b;
 
@@ -156,5 +161,5 @@ void fragment() {
 	} else if (debug_view == 2) {
 		col = scene_at(TEXTURE, cell, vec2(0.5));
 	}
-	COLOR = vec4(col, 1.0);
+	COLOR = vec4(col, transparent_bg ? global_alpha : 1.0);
 }

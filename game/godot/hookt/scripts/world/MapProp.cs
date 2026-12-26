@@ -1,4 +1,5 @@
 #nullable enable
+using System.Collections.Generic;
 using Godot;
 using Hookt.Render;
 
@@ -12,130 +13,226 @@ public enum MapPropKind
     Campfire,
     LanternPost,
     MerchantStall,
+    Custom,
 }
 
 /// <summary>
-/// Reusable modular map prop. Drag any prefab from scenes/props/ into an island scene in the
-/// Godot 3D Editor (or instantiate from code) — it automatically builds its ASCII-tagged meshes,
-/// registers obstacles with MapQuery, and registers campfires/lanterns with WorldLighting.
+/// Lightweight runtime behavior for modular props (trees, rocks, campfires, lanterns, stalls).
+/// All prop geometry lives directly as real, editable MeshInstance3D & OmniLight3D nodes inside
+/// each scene (scenes/props/*.tscn) so you can freely move, rotate, non-uniformly scale, or
+/// reshape every individual part in the Godot 3D Editor.
+/// At runtime:
+///  - Tags child meshes on IdLayer for ascii_grid.gdshader.
+///  - When the player walks behind this prop, moves the intact ASCII prop onto FadeWorldLayer/FadeIdLayer
+///    and smoothly eases its opacity (1.0 -> 0.37) RIGHT OVER the crisp micro-ASCII character,
+///    matching Cinder Vigil's unmistakable translucent foreground occlusion look.
 /// </summary>
 [GlobalClass]
 public partial class MapProp : Node3D
 {
-    [Export] public MapPropKind Kind = MapPropKind.OakTree;
-    [Export] public float PropScale = 1.0f;
+    [Export] public MapPropKind Kind = MapPropKind.Custom;
+    [Export] public bool RegisterObstacle = true;
+    [Export] public bool CylinderObstacle = true;
+    [Export] public Vector3 ObstacleHalfExtents = new(0.55f, 1.5f, 0.55f);
+    [Export] public bool IsFireSource = false;
+    [Export] public Vector3 FireLocalOffset = new(0f, 0.45f, 0f);
+
+    /// <summary>When true, smoothly fades this intact ASCII prop over the player when behind it.</summary>
+    [Export] public bool FadeWhenOccludingPlayer = true;
+    [Export(PropertyHint.Range, "0.10,0.85,0.02")] public float FadedOpacity = 0.46f;
+    [Export(PropertyHint.Range, "2.0,20.0,0.5")] public float FadeSpeed = 9.0f;
+
+    /// <summary>Legacy convenience property kept only for procedural IslandBuilder compatibility.</summary>
+    public float PropScale
+    {
+        get => Scale.X;
+        set => Scale = Vector3.One * value;
+    }
+
+    private readonly List<(MeshInstance3D Mesh, MeshInstance3D? IdMirror)> _parts = new();
+    private Aabb _worldBounds;
+    private bool _canFade;
+    private float _fade;
+    private bool _inFadeLayer;
+    private Node3D? _player;
+    private IsoCamera? _iso;
+    private AsciiView? _view;
 
     public override void _Ready()
     {
-        Scale = Vector3.One * PropScale;
-        switch (Kind)
+        if (Engine.IsEditorHint()) return;
+
+        TagChildMeshes(this);
+        ComputeWorldBounds();
+        _canFade = FadeWhenOccludingPlayer && Kind != MapPropKind.Campfire && _parts.Count > 0 && _worldBounds.Size.Y > 0.75f;
+
+        if (RegisterObstacle && ObstacleHalfExtents != Vector3.Zero)
+            MapQuery.Instance?.RegisterObstacle(this, ObstacleHalfExtents, CylinderObstacle);
+
+        if (IsFireSource)
+            MapQuery.Instance?.RegisterFire(GlobalTransform * FireLocalOffset);
+
+        var lighting = GetTree().GetFirstNodeInGroup("world_lighting") as WorldLighting;
+        if (lighting != null)
+            RegisterChildLights(this, lighting);
+    }
+
+    public override void _ExitTree()
+    {
+        if (_inFadeLayer)
+            _view?.ReportPropFade(GetInstanceId(), 1.0f, active: false);
+    }
+
+    public override void _Process(double delta)
+    {
+        if (Engine.IsEditorHint() || !_canFade) return;
+
+        _player ??= GetTree().GetFirstNodeInGroup("player") as Node3D;
+        _iso ??= GetTree().GetFirstNodeInGroup("iso_camera") as IsoCamera;
+        _view ??= GetTree().GetFirstNodeInGroup("ascii_view") as AsciiView;
+        if (_player == null || _iso == null || _view == null) return;
+
+        Vector3 playerCenter = _player.GlobalPosition + new Vector3(0f, 1.0f, 0f);
+        bool occluding = IsOccludingPlayer(playerCenter, _iso.ViewBasis);
+        float target = occluding ? 1.0f : 0.0f;
+
+        float dt = Mathf.Min(0.05f, (float)delta);
+        _fade = Mathf.Lerp(_fade, target, 1f - Mathf.Exp(-dt * FadeSpeed));
+        if (Mathf.Abs(_fade - target) < 0.004f) _fade = target;
+
+        if (_fade > 0.002f)
         {
-            case MapPropKind.OakTree: BuildOakTree(); break;
-            case MapPropKind.PineTree: BuildPineTree(); break;
-            case MapPropKind.BoulderCluster: BuildBoulderCluster(); break;
-            case MapPropKind.Campfire: BuildCampfire(); break;
-            case MapPropKind.LanternPost: BuildLanternPost(); break;
-            case MapPropKind.MerchantStall: BuildMerchantStall(); break;
+            if (!_inFadeLayer)
+            {
+                SetFadeLayer(true);
+                _inFadeLayer = true;
+            }
+            float opacity = Mathf.Lerp(1.0f, FadedOpacity, _fade);
+            _view.ReportPropFade(GetInstanceId(), opacity, active: true);
+        }
+        else if (_inFadeLayer)
+        {
+            SetFadeLayer(false);
+            _inFadeLayer = false;
+            _view.ReportPropFade(GetInstanceId(), 1.0f, active: false);
         }
     }
 
-    private void BuildOakTree()
+    private void SetFadeLayer(bool faded)
     {
-        AddPart("Trunk", new BoxMesh { Size = new Vector3(0.65f, 3.1f, 0.65f) }, new Vector3(0f, 1.55f, 0f), "5a3d24", GlyphMat.Wood);
-        AddPart("Canopy1", new SphereMesh { Radius = 2.0f, Height = 3.6f }, new Vector3(0f, 3.8f, 0f), "2d7a46", GlyphMat.Foliage);
-        AddPart("Canopy2", new SphereMesh { Radius = 1.45f, Height = 2.7f }, new Vector3(1.05f, 3.25f, 0.75f), "3a8a50", GlyphMat.Foliage);
-        AddPart("Canopy3", new SphereMesh { Radius = 1.25f, Height = 2.4f }, new Vector3(-0.95f, 3.15f, -0.65f), "256a3c", GlyphMat.Foliage);
-        MapQuery.Instance?.RegisterObstacle(this, new Vector3(0.55f, 1.5f, 0.55f), isCylinder: true);
-    }
-
-    private void BuildPineTree()
-    {
-        AddPart("Trunk", new CylinderMesh { TopRadius = 0.22f, BottomRadius = 0.34f, Height = 2.6f }, new Vector3(0f, 1.3f, 0f), "4f3520", GlyphMat.Wood);
-        AddPart("Tier1", new CylinderMesh { TopRadius = 0.25f, BottomRadius = 1.65f, Height = 2.0f }, new Vector3(0f, 2.3f, 0f), "24683b", GlyphMat.Foliage);
-        AddPart("Tier2", new CylinderMesh { TopRadius = 0.18f, BottomRadius = 1.30f, Height = 1.8f }, new Vector3(0f, 3.55f, 0f), "2d7845", GlyphMat.Foliage);
-        AddPart("Tier3", new CylinderMesh { TopRadius = 0.05f, BottomRadius = 0.85f, Height = 1.5f }, new Vector3(0f, 4.65f, 0f), "388852", GlyphMat.Foliage);
-        MapQuery.Instance?.RegisterObstacle(this, new Vector3(0.52f, 1.5f, 0.52f), isCylinder: true);
-    }
-
-    private void BuildBoulderCluster()
-    {
-        AddPart("RockMain", new BoxMesh { Size = new Vector3(1.7f, 1.35f, 1.45f) }, new Vector3(0f, 0.65f, 0f), "6a7390", GlyphMat.Stone);
-        AddPart("RockSide", new BoxMesh { Size = new Vector3(1.05f, 0.85f, 0.95f) }, new Vector3(1.1f, 0.40f, 0.65f), "58627e", GlyphMat.Stone);
-        AddPart("RockSmall", new BoxMesh { Size = new Vector3(0.75f, 0.55f, 0.70f) }, new Vector3(-0.85f, 0.28f, 0.75f), "747e9c", GlyphMat.Stone);
-        MapQuery.Instance?.RegisterObstacle(this, new Vector3(1.35f, 0.8f, 1.15f), isCylinder: false);
-    }
-
-    private void BuildCampfire()
-    {
-        // Stone ring + crossed logs + glowing embers.
-        for (int i = 0; i < 6; i++)
+        uint worldMask = faded ? GlyphTag.FadeWorldLayer : GlyphTag.WorldLayer;
+        uint idMask = faded ? GlyphTag.FadeIdLayer : GlyphTag.IdLayer;
+        for (int i = 0; i < _parts.Count; i++)
         {
-            float a = i * (Mathf.Tau / 6f);
-            AddPart($"Stone{i}", new BoxMesh { Size = new Vector3(0.32f, 0.24f, 0.32f) },
-                new Vector3(Mathf.Cos(a) * 0.68f, 0.12f, Mathf.Sin(a) * 0.68f), "646d88", GlyphMat.Stone);
+            var (mesh, mirror) = _parts[i];
+            mesh.Layers = worldMask;
+            if (mirror != null) mirror.Layers = idMask;
         }
-        AddPart("LogA", new BoxMesh { Size = new Vector3(1.0f, 0.22f, 0.24f) }, new Vector3(0f, 0.16f, 0f), "583a22", GlyphMat.Wood, rotYDeg: 30f);
-        AddPart("LogB", new BoxMesh { Size = new Vector3(1.0f, 0.22f, 0.24f) }, new Vector3(0f, 0.18f, 0f), "4c321d", GlyphMat.Wood, rotYDeg: -35f);
-        var fireMat = AddPart("Embers", new BoxMesh { Size = new Vector3(0.78f, 0.36f, 0.78f) }, new Vector3(0f, 0.30f, 0f), "e88232", GlyphMat.Fire, emissive: true);
-
-        Vector3 fireWorld = GlobalPosition + new Vector3(0f, 0.45f, 0f);
-        MapQuery.Instance?.RegisterFire(fireWorld);
-        MapQuery.Instance?.RegisterObstacle(this, new Vector3(0.85f, 0.6f, 0.85f), isCylinder: true);
-
-        var lighting = GetTree().GetFirstNodeInGroup("world_lighting") as WorldLighting;
-        lighting?.RegisterPointLight(GlobalPosition + new Vector3(0f, 1.0f, 0f), fireMat, baseEnergy: 3.8f, baseRange: 10.5f, hexColor: "ff9b4a");
     }
 
-    private void BuildLanternPost()
+    private bool IsOccludingPlayer(Vector3 playerCenter, Basis camBasis)
     {
-        AddPart("Post", new BoxMesh { Size = new Vector3(0.22f, 2.3f, 0.22f) }, new Vector3(0f, 1.15f, 0f), "523923", GlyphMat.Wood);
-        AddPart("Arm", new BoxMesh { Size = new Vector3(0.65f, 0.14f, 0.14f) }, new Vector3(0.25f, 2.18f, 0f), "523923", GlyphMat.Wood);
-        var glowMat = AddPart("Lantern", new BoxMesh { Size = new Vector3(0.34f, 0.42f, 0.34f) }, new Vector3(0.48f, 1.92f, 0f), "f4b860", GlyphMat.Fire, emissive: true);
-        MapQuery.Instance?.RegisterObstacle(this, new Vector3(0.28f, 1.2f, 0.28f), isCylinder: true);
+        Vector3 right = camBasis.X;
+        Vector3 up = camBasis.Y;
+        Vector3 towardCam = camBasis.Z;
 
-        var lighting = GetTree().GetFirstNodeInGroup("world_lighting") as WorldLighting;
-        lighting?.RegisterPointLight(GlobalPosition + new Vector3(0.48f, 1.95f, 0f), glowMat, baseEnergy: 2.3f, baseRange: 7.5f, hexColor: "ffc570");
-    }
+        float px = playerCenter.Dot(right);
+        float py = playerCenter.Dot(up);
+        float pz = playerCenter.Dot(towardCam);
 
-    private void BuildMerchantStall()
-    {
-        // Cozy wooden fish-monger stall with counter, posts, awning, and warm hanging lantern.
-        AddPart("Counter", new BoxMesh { Size = new Vector3(3.0f, 1.05f, 1.2f) }, new Vector3(0f, 0.52f, 0f), "6e4c2e", GlyphMat.Wood);
-        AddPart("PostFL", new BoxMesh { Size = new Vector3(0.20f, 2.4f, 0.20f) }, new Vector3(-1.35f, 1.2f, 0.48f), "4e341e", GlyphMat.Wood);
-        AddPart("PostFR", new BoxMesh { Size = new Vector3(0.20f, 2.4f, 0.20f) }, new Vector3(1.35f, 1.2f, 0.48f), "4e341e", GlyphMat.Wood);
-        AddPart("PostBL", new BoxMesh { Size = new Vector3(0.20f, 2.2f, 0.20f) }, new Vector3(-1.35f, 1.1f, -0.48f), "4e341e", GlyphMat.Wood);
-        AddPart("PostBR", new BoxMesh { Size = new Vector3(0.20f, 2.2f, 0.20f) }, new Vector3(1.35f, 1.1f, -0.48f), "4e341e", GlyphMat.Wood);
-        AddPart("Awning", new BoxMesh { Size = new Vector3(3.3f, 0.20f, 1.85f) }, new Vector3(0f, 2.38f, 0.05f), "b85242", GlyphMat.Wood, rotXDeg: 10f);
-        AddPart("Crate", new BoxMesh { Size = new Vector3(0.65f, 0.65f, 0.65f) }, new Vector3(1.85f, 0.32f, 0.1f), "7c5a38", GlyphMat.Wood);
-        var lampMat = AddPart("StallLamp", new BoxMesh { Size = new Vector3(0.32f, 0.36f, 0.32f) }, new Vector3(-1.05f, 2.05f, 0.52f), "ffd078", GlyphMat.Fire, emissive: true);
+        float minX = float.PositiveInfinity, maxX = float.NegativeInfinity;
+        float minY = float.PositiveInfinity, maxY = float.NegativeInfinity;
+        float maxZ = float.NegativeInfinity;
 
-        MapQuery.Instance?.RegisterObstacle(this, new Vector3(1.75f, 1.2f, 0.85f), isCylinder: false);
-
-        var lighting = GetTree().GetFirstNodeInGroup("world_lighting") as WorldLighting;
-        lighting?.RegisterPointLight(GlobalPosition + new Vector3(-1.05f, 2.1f, 0.8f), lampMat, baseEnergy: 2.5f, baseRange: 8.5f, hexColor: "ffc878");
-    }
-
-    private StandardMaterial3D AddPart(string name, Mesh mesh, Vector3 pos, string hex, GlyphMat mat, bool emissive = false, float rotXDeg = 0f, float rotYDeg = 0f)
-    {
-        var c = new Color(hex);
-        var std = new StandardMaterial3D
+        Vector3 bPos = _worldBounds.Position;
+        Vector3 bSize = _worldBounds.Size;
+        for (int ix = 0; ix < 2; ix++)
+        for (int iy = 0; iy < 2; iy++)
+        for (int iz = 0; iz < 2; iz++)
         {
-            AlbedoColor = c,
-            Roughness = 1f,
-            EmissionEnabled = emissive,
-            Emission = c,
-            EmissionEnergyMultiplier = 1.5f,
-        };
-        var mi = new MeshInstance3D
+            Vector3 corner = bPos + new Vector3(bSize.X * ix, bSize.Y * iy, bSize.Z * iz);
+            float cx = corner.Dot(right);
+            float cy = corner.Dot(up);
+            float cz = corner.Dot(towardCam);
+            if (cx < minX) minX = cx;
+            if (cx > maxX) maxX = cx;
+            if (cy < minY) minY = cy;
+            if (cy > maxY) maxY = cy;
+            if (cz > maxZ) maxZ = cz;
+        }
+
+        // Prop's base/center must be in front of the player along the camera view axis.
+        float propRefZ = Mathf.Max(GlobalPosition.Dot(towardCam), _worldBounds.GetCenter().Dot(towardCam));
+        if (propRefZ < pz - 0.15f || maxZ < pz + 0.10f) return false;
+
+        // Generous silhouette pad so the prop transitions smoothly BEFORE overlapping the character.
+        const float padX = 0.65f;
+        const float padY = 0.70f;
+        return px >= minX - padX && px <= maxX + padX
+            && py >= minY - padY && py <= maxY + padY;
+    }
+
+    private void ComputeWorldBounds()
+    {
+        bool hasAny = false;
+        Aabb total = default;
+        for (int i = 0; i < _parts.Count; i++)
         {
-            Name = name,
-            Mesh = mesh,
-            Position = pos,
-            RotationDegrees = new Vector3(rotXDeg, rotYDeg, 0f),
-            MaterialOverride = std,
+            var mi = _parts[i].Mesh;
+            if (mi.Mesh == null) continue;
+            var local = mi.Mesh.GetAabb();
+            if (local.Size == Vector3.Zero) continue;
+            var world = mi.GlobalTransform * local;
+            total = hasAny ? total.Merge(world) : world;
+            hasAny = true;
+        }
+        _worldBounds = total;
+    }
+
+    private void TagChildMeshes(Node node)
+    {
+        foreach (Node child in node.GetChildren())
+        {
+            if (child is MeshInstance3D mi && mi.Name != "IdMirror")
+            {
+                GlyphTag.Tag(mi, InferMaterial(mi));
+                _parts.Add((mi, mi.GetNodeOrNull<MeshInstance3D>("IdMirror")));
+            }
+            else
+            {
+                TagChildMeshes(child);
+            }
+        }
+    }
+
+    private GlyphMat InferMaterial(MeshInstance3D mi)
+    {
+        if (mi.MaterialOverride is ShaderMaterial sm)
+        {
+            var v = sm.GetShaderParameter("material_row");
+            if (v.VariantType == Variant.Type.Int)
+            {
+                int row = v.AsInt32();
+                if (row >= 1 && row <= 8) return (GlyphMat)row;
+            }
+        }
+        return Kind switch
+        {
+            MapPropKind.OakTree or MapPropKind.PineTree => GlyphMat.Foliage,
+            MapPropKind.BoulderCluster => GlyphMat.Stone,
+            MapPropKind.Campfire => GlyphMat.Fire,
+            _ => GlyphMat.Wood,
         };
-        AddChild(mi);
-        GlyphTag.Tag(mi, mat);
-        return std;
+    }
+
+    private static void RegisterChildLights(Node node, WorldLighting lighting)
+    {
+        foreach (Node child in node.GetChildren())
+        {
+            if (child is OmniLight3D omni)
+                lighting.RegisterExistingPointLight(omni);
+            else
+                RegisterChildLights(child, lighting);
+        }
     }
 }
