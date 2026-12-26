@@ -27,6 +27,8 @@ public partial class Hotbar : Control
     private readonly string?[] _slotBaitIds = new string?[SlotCount];
 
     private MenuOverlay? _menu;
+    private QuestBookOverlay? _quests;
+    private DialogueOverlay? _dialogue;
     private TitlePauseOverlay? _titlePause;
 
     public override void _Ready()
@@ -52,6 +54,8 @@ public partial class Hotbar : Control
     public override void _Process(double delta)
     {
         _menu ??= GetTree().GetFirstNodeInGroup("menu_overlay") as MenuOverlay;
+        _quests ??= GetTree().GetFirstNodeInGroup("quest_book_overlay") as QuestBookOverlay;
+        _dialogue ??= GetTree().GetFirstNodeInGroup("dialogue_overlay") as DialogueOverlay;
         _titlePause ??= GetTree().GetFirstNodeInGroup("title_pause_overlay") as TitlePauseOverlay;
         Visible = !(_titlePause?.IsInMainMenu ?? false);
         if (Visible) UpdateHighlights();
@@ -59,7 +63,7 @@ public partial class Hotbar : Control
 
     public override void _UnhandledKeyInput(InputEvent e)
     {
-        if (_titlePause?.IsBlockingGameplay ?? false) return;
+        if ((_titlePause?.IsBlockingGameplay ?? false) || (_dialogue?.IsOpen ?? false)) return;
         if (e is not InputEventKey { Pressed: true, Echo: false } k) return;
 
         int slotIdx = k.Keycode switch
@@ -122,9 +126,10 @@ public partial class Hotbar : Control
             }
         }
 
-        // Slot 9: Reserved empty slot
+        // Slot 9: Quest Book (lights up gold when a reward is ready to claim)
         _slotBaitIds[8] = null;
-        SetSlotContent(8, "·", "", UiTheme.TextMuted);
+        bool hasClaim = g.Profile.HasAnyClaimableQuest();
+        SetSlotContent(8, hasClaim ? "[!]" : "[Q]", hasClaim ? "Claim!" : "Quests", hasClaim ? UiTheme.AccentGold : UiTheme.AccentCyan);
 
         UpdateHighlights();
     }
@@ -142,14 +147,19 @@ public partial class Hotbar : Control
             case 0:
                 // Hold equipped rod -> close any open drawer so player is ready to cast.
                 _menu?.Close();
+                _quests?.Close();
+                _dialogue?.Close();
                 break;
             case 1:
+                _quests?.Close();
                 _menu?.Toggle(MenuTab.Bestiary);
                 break;
             case 2:
+                _quests?.Close();
                 _menu?.Toggle(MenuTab.Bag);
                 break;
             case 3:
+                _quests?.Close();
                 _menu?.Toggle(MenuTab.Shop);
                 break;
             case >= 4 and <= 7:
@@ -160,6 +170,9 @@ public partial class Hotbar : Control
                     g.EquipBait(g.Profile.EquippedBaitId == baitId ? null : baitId);
                 }
                 break;
+            case 8:
+                _quests?.Toggle();
+                break;
         }
         UpdateHighlights();
     }
@@ -169,19 +182,22 @@ public partial class Hotbar : Control
         var g = GameSession.Instance;
         var tab = _menu?.ActiveTab ?? MenuTab.None;
 
+        bool questsOpen = _quests?.IsOpen ?? false;
+
         for (int i = 0; i < SlotCount; i++)
         {
             bool active = i switch
             {
-                0 => tab == MenuTab.None,
+                0 => tab == MenuTab.None && !questsOpen,
                 1 => tab == MenuTab.Bestiary,
                 2 => tab == MenuTab.Bag,
                 3 => tab == MenuTab.Shop,
                 >= 4 and <= 7 => _slotBaitIds[i] != null && g?.Profile.EquippedBaitId == _slotBaitIds[i],
+                8 => questsOpen,
                 _ => false,
             };
 
-            bool hasItem = i <= 3 || _slotBaitIds[i] != null;
+            bool hasItem = i <= 3 || i == 8 || _slotBaitIds[i] != null;
             var border = active ? UiTheme.BorderAccent : (hasItem ? UiTheme.BorderMuted : new Color("2a3a58", 0.35f));
             var bg = active ? UiTheme.BgSlotActive : UiTheme.BgSlot;
             _slots[i].AddThemeStyleboxOverride("normal", UiTheme.MakeBox(bg, border, padX: 4, padY: 4, borderW: active ? 2 : 1));

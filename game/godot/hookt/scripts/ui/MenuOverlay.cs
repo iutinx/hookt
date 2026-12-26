@@ -23,7 +23,9 @@ public partial class MenuOverlay : Control
     public bool IsOpen => ActiveTab != MenuTab.None;
 
     private enum SortMode { Weight, Favorite, Rarity, Name, Value }
+    private enum GearSidebarTab { Baits, Bobbers, Lanterns }
     private SortMode _sort = SortMode.Value;
+    private GearSidebarTab _gearTab = GearSidebarTab.Baits;
     private string _searchQuery = "";
     private string _zoneFilter = "All";
     private bool _journalShowRods;
@@ -90,12 +92,22 @@ public partial class MenuOverlay : Control
         }
     }
 
-    public void Toggle(MenuTab tab)
+    public void Open(MenuTab tab)
     {
-        ActiveTab = ActiveTab == tab ? MenuTab.None : tab;
+        if (tab != MenuTab.None)
+        {
+            (GetTree().GetFirstNodeInGroup("quest_book_overlay") as QuestBookOverlay)?.Close();
+            (GetTree().GetFirstNodeInGroup("dialogue_overlay") as DialogueOverlay)?.Close();
+        }
+        ActiveTab = tab;
         _searchQuery = "";
         _rootContainer.Visible = IsOpen;
         Refresh();
+    }
+
+    public void Toggle(MenuTab tab)
+    {
+        Open(ActiveTab == tab ? MenuTab.None : tab);
     }
 
     public void Close()
@@ -203,9 +215,13 @@ public partial class MenuOverlay : Control
         float pct = _journalShowRods
             ? (g.Db.Rods.Count > 0 ? 100f * g.Profile.OwnedRods.Count / g.Db.Rods.Count : 0f)
             : (g.Db.Fish.Count > 0 ? 100f * g.Profile.Bestiary.Count / g.Db.Fish.Count : 0f);
+        int shinyFound = g.Profile.Bestiary.Values.Count(e => e.MutationsFound.Contains("mut_shiny"));
+        int sparkFound = g.Profile.Bestiary.Values.Count(e => e.MutationsFound.Contains("mut_sparkling"));
+        float shinyPct = g.Db.Fish.Count > 0 ? 100f * shinyFound / g.Db.Fish.Count : 0f;
+        float sparkPct = g.Db.Fish.Count > 0 ? 100f * sparkFound / g.Db.Fish.Count : 0f;
         string footTxt = _journalShowRods
             ? $"{pct:F1}% Completed [Rods]   ·   {g.Profile.OwnedRods.Count}/{g.Db.Rods.Count} Unlocked"
-            : $"{pct:F1}% Completed [Starter Island]   ·   {g.Profile.Bestiary.Count}/{g.Db.Fish.Count} Discovered";
+            : $"{pct:F1}% Completed [Starter Island]   ·   {g.Profile.Bestiary.Count}/{g.Db.Fish.Count} Species   ·   {sparkPct:F0}% Sparkling   {shinyPct:F0}% Shiny";
         centerCol.AddChild(UiTheme.MakeLabel(footTxt, 12, UiTheme.TextSecondary));
         body.AddChild(centerCol);
 
@@ -455,6 +471,14 @@ public partial class MenuOverlay : Control
             rName.HorizontalAlignment = HorizontalAlignment.Center;
             cv.AddChild(rName);
 
+            var ench = g.Profile.GetRodEnchant(rod.Id);
+            if (ench != null)
+            {
+                var enchLbl = UiTheme.MakeLabel($"★ {ench.Name} ★", 11, new Color(ench.ColorHex));
+                enchLbl.HorizontalAlignment = HorizontalAlignment.Center;
+                cv.AddChild(enchLbl);
+            }
+
             string modTxt = FormatModifiers(rod.Modifiers);
             if (string.IsNullOrEmpty(modTxt)) modTxt = $"Cast: {rod.Base.GetValueOrDefault(Stat.CastDistance):F1}x";
             var desc = UiTheme.MakeLabel(modTxt, 10, UiTheme.TextMuted);
@@ -487,13 +511,19 @@ public partial class MenuOverlay : Control
         rodScroll.AddChild(rodRow);
         split.AddChild(rodScroll);
 
-        // Right: Baits vertical sidebar
+        // Right: Baits / Bobbers / Lanterns sidebar (matching Fisch Equipment layout)
         var baitPanel = UiTheme.MakePanel(UiTheme.BorderMuted, padX: 12, padY: 10, deep: true);
-        baitPanel.CustomMinimumSize = new Vector2(265, 0);
+        baitPanel.CustomMinimumSize = new Vector2(280, 0);
         baitPanel.MouseFilter = MouseFilterEnum.Stop;
         var bv = new VBoxContainer();
         bv.AddThemeConstantOverride("separation", 8);
-        bv.AddChild(UiTheme.MakeLabel("Baits", 17, UiTheme.TextPrimary));
+
+        var tabRow = new HBoxContainer();
+        tabRow.AddThemeConstantOverride("separation", 4);
+        tabRow.AddChild(MakeGearTabBtn("[Baits]", GearSidebarTab.Baits));
+        tabRow.AddChild(MakeGearTabBtn("[Bobbers]", GearSidebarTab.Bobbers));
+        tabRow.AddChild(MakeGearTabBtn("[Lanterns]", GearSidebarTab.Lanterns));
+        bv.AddChild(tabRow);
         bv.AddChild(UiTheme.MakeDivider());
 
         var baitScroll = new ScrollContainer
@@ -504,43 +534,138 @@ public partial class MenuOverlay : Control
         var baitList = new VBoxContainer { SizeFlagsHorizontal = SizeFlags.ExpandFill };
         baitList.AddThemeConstantOverride("separation", 8);
 
-        foreach (var bait in g.Db.Baits.Values.OrderBy(b => b.Price))
+        if (_gearTab == GearSidebarTab.Baits)
         {
-            int count = g.Profile.BaitCounts.GetValueOrDefault(bait.Id);
-            bool equipped = g.Profile.EquippedBaitId == bait.Id;
-            bool canAfford = g.Profile.Coins >= bait.Price;
+            foreach (var bait in g.Db.Baits.Values.OrderBy(b => b.Price))
+            {
+                int count = g.Profile.BaitCounts.GetValueOrDefault(bait.Id);
+                bool equipped = g.Profile.EquippedBaitId == bait.Id;
+                bool canAfford = g.Profile.Coins >= bait.Price;
 
-            var bc = UiTheme.MakePanel(equipped ? UiTheme.BorderAccent : UiTheme.BorderMuted, padX: 10, padY: 8, deep: false);
-            bc.MouseFilter = MouseFilterEnum.Stop;
-            var bcv = new VBoxContainer();
-            bcv.AddThemeConstantOverride("separation", 4);
+                var bc = UiTheme.MakePanel(equipped ? UiTheme.BorderAccent : UiTheme.BorderMuted, padX: 10, padY: 8, deep: false);
+                bc.MouseFilter = MouseFilterEnum.Stop;
+                var bcv = new VBoxContainer();
+                bcv.AddThemeConstantOverride("separation", 4);
 
-            var modLbl = UiTheme.MakeLabel(FormatModifiers(bait.Modifiers), 10, UiTheme.TextSecondary);
-            modLbl.AutowrapMode = TextServer.AutowrapMode.WordSmart;
-            bcv.AddChild(modLbl);
+                var modLbl = UiTheme.MakeLabel(FormatModifiers(bait.Modifiers), 10, UiTheme.TextSecondary);
+                modLbl.AutowrapMode = TextServer.AutowrapMode.WordSmart;
+                bcv.AddChild(modLbl);
 
-            var bArt = ItemArtGenerator.MakeAsciiPreview(bait.Id, new Vector2(60, 60), new Vector2(18, 18));
-            bArt.SizeFlagsHorizontal = SizeFlags.ShrinkCenter;
-            bcv.AddChild(bArt);
+                var bArt = ItemArtGenerator.MakeAsciiPreview(bait.Id, new Vector2(60, 60), new Vector2(18, 18));
+                bArt.SizeFlagsHorizontal = SizeFlags.ShrinkCenter;
+                bcv.AddChild(bArt);
 
-            var bName = UiTheme.MakeLabel($"[{bait.Name}]  x{count}", 12, equipped ? UiTheme.AccentCyan : UiTheme.TextPrimary);
-            bName.HorizontalAlignment = HorizontalAlignment.Center;
-            bcv.AddChild(bName);
+                var bName = UiTheme.MakeLabel($"[{bait.Name}]  x{count}", 12, equipped ? UiTheme.AccentCyan : UiTheme.TextPrimary);
+                bName.HorizontalAlignment = HorizontalAlignment.Center;
+                bcv.AddChild(bName);
 
-            var btnRow = new HBoxContainer { Alignment = BoxContainer.AlignmentMode.Center };
-            btnRow.AddThemeConstantOverride("separation", 6);
-            var buyB = MakeGreenBtn($"Buy +{bait.Stack} ({bait.Price} C$)", () => g.BuyBait(bait.Id));
-            buyB.Disabled = !canAfford;
-            btnRow.AddChild(buyB);
+                var btnRow = new HBoxContainer { Alignment = BoxContainer.AlignmentMode.Center };
+                btnRow.AddThemeConstantOverride("separation", 6);
+                var buyB = MakeGreenBtn($"Buy +{bait.Stack} ({bait.Price} C$)", () => g.BuyBait(bait.Id));
+                buyB.Disabled = !canAfford;
+                btnRow.AddChild(buyB);
 
-            if (equipped)
-                btnRow.AddChild(UiTheme.MakeButton("Off", () => g.EquipBait(null), fontSize: 11, padX: 8, padY: 4));
-            else if (count > 0)
-                btnRow.AddChild(MakeGreenBtn("Equip", () => g.EquipBait(bait.Id)));
+                if (equipped)
+                    btnRow.AddChild(UiTheme.MakeButton("Off", () => g.EquipBait(null), fontSize: 11, padX: 8, padY: 4));
+                else if (count > 0)
+                    btnRow.AddChild(MakeGreenBtn("Equip", () => g.EquipBait(bait.Id)));
 
-            bcv.AddChild(btnRow);
-            bc.AddChild(bcv);
-            baitList.AddChild(bc);
+                bcv.AddChild(btnRow);
+                bc.AddChild(bcv);
+                baitList.AddChild(bc);
+            }
+        }
+        else if (_gearTab == GearSidebarTab.Bobbers)
+        {
+            foreach (var bob in GearCatalog.Bobbers)
+            {
+                bool owned = g.Profile.OwnedBobbers.Contains(bob.Id);
+                bool equipped = g.Profile.EquippedBobberId == bob.Id;
+                bool canAfford = g.Profile.Coins >= bob.Price;
+
+                var bc = UiTheme.MakePanel(equipped ? UiTheme.BorderAccent : UiTheme.BorderMuted, padX: 10, padY: 8, deep: false);
+                bc.MouseFilter = MouseFilterEnum.Stop;
+                var bcv = new VBoxContainer();
+                bcv.AddThemeConstantOverride("separation", 4);
+
+                var descLbl = UiTheme.MakeLabel(bob.Description, 10, UiTheme.TextSecondary);
+                descLbl.AutowrapMode = TextServer.AutowrapMode.WordSmart;
+                bcv.AddChild(descLbl);
+
+                var bArt = ItemArtGenerator.MakeAsciiPreview(bob.Id, new Vector2(58, 58), new Vector2(18, 18));
+                bArt.SizeFlagsHorizontal = SizeFlags.ShrinkCenter;
+                bcv.AddChild(bArt);
+
+                var bName = UiTheme.MakeLabel($"[{bob.Name}]", 12, equipped ? UiTheme.AccentCyan : UiTheme.TextPrimary);
+                bName.HorizontalAlignment = HorizontalAlignment.Center;
+                bcv.AddChild(bName);
+
+                if (equipped)
+                {
+                    var eq = UiTheme.MakeButton("[Equipped]", () => { }, fontSize: 11, padX: 8, padY: 4);
+                    eq.Disabled = true;
+                    bcv.AddChild(eq);
+                }
+                else if (owned)
+                {
+                    bcv.AddChild(MakeGreenBtn("[Equip]", () => g.EquipBobber(bob.Id)));
+                }
+                else
+                {
+                    var buyB = MakeGreenBtn($"[Buy · {bob.Price} C$]", () => g.BuyBobber(bob.Id));
+                    buyB.Disabled = !canAfford;
+                    bcv.AddChild(buyB);
+                }
+
+                bc.AddChild(bcv);
+                baitList.AddChild(bc);
+            }
+        }
+        else
+        {
+            foreach (var lan in GearCatalog.Lanterns)
+            {
+                bool owned = g.Profile.OwnedLanterns.Contains(lan.Id);
+                bool equipped = g.Profile.EquippedLanternId == lan.Id;
+                bool canAfford = g.Profile.Coins >= lan.Price;
+
+                var bc = UiTheme.MakePanel(equipped ? UiTheme.BorderAccent : UiTheme.BorderMuted, padX: 10, padY: 8, deep: false);
+                bc.MouseFilter = MouseFilterEnum.Stop;
+                var bcv = new VBoxContainer();
+                bcv.AddThemeConstantOverride("separation", 4);
+
+                var descLbl = UiTheme.MakeLabel(lan.Description, 10, UiTheme.TextSecondary);
+                descLbl.AutowrapMode = TextServer.AutowrapMode.WordSmart;
+                bcv.AddChild(descLbl);
+
+                var bArt = ItemArtGenerator.MakeAsciiPreview(lan.Id, new Vector2(58, 58), new Vector2(18, 18));
+                bArt.SizeFlagsHorizontal = SizeFlags.ShrinkCenter;
+                bcv.AddChild(bArt);
+
+                var bName = UiTheme.MakeLabel($"[{lan.Name}]", 12, equipped ? UiTheme.AccentAmber : UiTheme.TextPrimary);
+                bName.HorizontalAlignment = HorizontalAlignment.Center;
+                bcv.AddChild(bName);
+
+                if (equipped)
+                {
+                    var eq = UiTheme.MakeButton("[Equipped]", () => { }, fontSize: 11, padX: 8, padY: 4);
+                    eq.Disabled = true;
+                    bcv.AddChild(eq);
+                }
+                else if (owned)
+                {
+                    bcv.AddChild(MakeGreenBtn("[Equip]", () => g.EquipLantern(lan.Id)));
+                }
+                else
+                {
+                    var buyB = MakeGreenBtn($"[Buy · {lan.Price} C$]", () => g.BuyLantern(lan.Id));
+                    buyB.Disabled = !canAfford;
+                    bcv.AddChild(buyB);
+                }
+
+                bc.AddChild(bcv);
+                baitList.AddChild(bc);
+            }
         }
 
         baitScroll.AddChild(baitList);
@@ -551,6 +676,14 @@ public partial class MenuOverlay : Control
         outer.AddChild(split);
         frame.AddChild(outer);
         _rootContainer.AddChild(frame);
+    }
+
+    private Button MakeGearTabBtn(string label, GearSidebarTab tab)
+    {
+        bool active = _gearTab == tab;
+        var b = UiTheme.MakeButton(label, () => { _gearTab = tab; Refresh(); }, accent: active, fontSize: 11, padX: 6, padY: 4);
+        b.SizeFlagsHorizontal = SizeFlags.ExpandFill;
+        return b;
     }
 
     // =========================================================================

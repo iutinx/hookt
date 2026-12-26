@@ -204,7 +204,7 @@ public partial class TitlePauseOverlay : Control
         }));
 
         v.AddChild(new Control { CustomMinimumSize = new Vector2(0, 6) });
-        var hint = MakeLabel("WASD move · Hold LMB cast/reel · 1-9 hotbar · Esc pause", 10, UiTheme.TextMuted);
+        var hint = MakeLabel("Click land walk · Click boat/sea sail · Hold LMB cast · 1-9 hotbar · Esc pause", 10, UiTheme.TextMuted);
         hint.HorizontalAlignment = HorizontalAlignment.Center;
         v.AddChild(hint);
 
