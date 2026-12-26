@@ -1,0 +1,34 @@
+[gd_scene load_steps=6 format=3]
+
+[ext_resource type="Script" path="res://scripts/world/MapProp.cs" id="1"]
+[ext_resource type="Material" path="res://render/materials/ascii_wood.tres" id="2_wood"]
+[ext_resource type="Material" path="res://render/materials/ascii_wood_dark.tres" id="3_dark"]
+
+[sub_resource type="CylinderMesh" id="Mesh_post"]
+top_radius = 0.09
+bottom_radius = 0.12
+height = 2.1
+
+[sub_resource type="BoxMesh" id="Mesh_board"]
+size = Vector3(1.15, 0.26, 0.08)
+
+[node name="Signpost" type="Node3D"]
+script = ExtResource("1")
+Kind = 6
+ObstacleHalfExtents = Vector3(0.25, 1.0, 0.25)
+FadeWhenOccludingPlayer = false
+
+[node name="Post" type="MeshInstance3D" parent="."]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 1.05, 0)
+material_override = ExtResource("3_dark")
+mesh = SubResource("Mesh_post")
+
+[node name="BoardTop" type="MeshInstance3D" parent="."]
+transform = Transform3D(0.965926, 0, -0.258819, 0, 1, 0, 0.258819, 0, 0.965926, 0.18, 1.75, 0)
+material_override = ExtResource("2_wood")
+mesh = SubResource("Mesh_board")
+
+[node name="BoardLow" type="MeshInstance3D" parent="."]
+transform = Transform3D(0.939693, 0, 0.34202, 0, 1, 0, -0.34202, 0, 0.939693, -0.15, 1.38, 0)
+material_override = ExtResource("2_wood")
+mesh = SubResource("Mesh_board")

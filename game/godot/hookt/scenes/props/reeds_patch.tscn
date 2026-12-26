@@ -1,0 +1,50 @@
+[gd_scene load_steps=5 format=3]
+
+[ext_resource type="Script" path="res://scripts/world/MapProp.cs" id="1"]
+[ext_resource type="Material" path="res://render/materials/ascii_foliage.tres" id="2_reed"]
+[ext_resource type="Material" path="res://render/materials/ascii_wood_dark.tres" id="3_tip"]
+
+[sub_resource type="CylinderMesh" id="Mesh_stalk"]
+top_radius = 0.03
+bottom_radius = 0.05
+height = 1.45
+
+[sub_resource type="CapsuleMesh" id="Mesh_head"]
+radius = 0.07
+height = 0.34
+
+[node name="ReedsPatch" type="Node3D"]
+script = ExtResource("1")
+Kind = 0
+RegisterObstacle = false
+FadeWhenOccludingPlayer = false
+
+[node name="Stalk1" type="MeshInstance3D" parent="."]
+transform = Transform3D(0.984808, -0.173648, 0, 0.173648, 0.984808, 0, 0, 0, 1, -0.28, 0.68, 0.14)
+material_override = ExtResource("2_reed")
+mesh = SubResource("Mesh_stalk")
+
+[node name="Head1" type="MeshInstance3D" parent="."]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -0.38, 1.24, 0.14)
+material_override = ExtResource("3_tip")
+mesh = SubResource("Mesh_head")
+
+[node name="Stalk2" type="MeshInstance3D" parent="."]
+transform = Transform3D(0.984808, 0.173648, 0, -0.173648, 0.984808, 0, 0, 0, 1, 0.22, 0.74, -0.18)
+material_override = ExtResource("2_reed")
+mesh = SubResource("Mesh_stalk")
+
+[node name="Head2" type="MeshInstance3D" parent="."]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0.32, 1.32, -0.18)
+material_override = ExtResource("3_tip")
+mesh = SubResource("Mesh_head")
+
+[node name="Stalk3" type="MeshInstance3D" parent="."]
+transform = Transform3D(1, 0, 0, 0, 0.965926, -0.258819, 0, 0.258819, 0.965926, 0.05, 0.62, 0.24)
+material_override = ExtResource("2_reed")
+mesh = SubResource("Mesh_stalk")
+
+[node name="Stalk4" type="MeshInstance3D" parent="."]
+transform = Transform3D(1, 0, 0, 0, 0.965926, 0.258819, 0, -0.258819, 0.965926, -0.15, 0.58, -0.25)
+material_override = ExtResource("2_reed")
+mesh = SubResource("Mesh_stalk")

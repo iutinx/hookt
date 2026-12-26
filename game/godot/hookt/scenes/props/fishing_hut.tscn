@@ -1,0 +1,66 @@
+[gd_scene load_steps=11 format=3]
+
+[ext_resource type="Script" path="res://scripts/world/MapProp.cs" id="1"]
+[ext_resource type="Material" path="res://render/materials/ascii_wood.tres" id="2_wood"]
+[ext_resource type="Material" path="res://render/materials/ascii_wood_dark.tres" id="3_dark"]
+[ext_resource type="Material" path="res://render/materials/ascii_roof.tres" id="4_roof"]
+[ext_resource type="Material" path="res://render/materials/ascii_stone.tres" id="5_stone"]
+[ext_resource type="Material" path="res://render/materials/ascii_fire.tres" id="6_lamp"]
+
+[sub_resource type="BoxMesh" id="Mesh_base"]
+size = Vector3(4.6, 0.35, 3.8)
+
+[sub_resource type="BoxMesh" id="Mesh_walls"]
+size = Vector3(4.0, 2.5, 3.2)
+
+[sub_resource type="BoxMesh" id="Mesh_roof_l"]
+size = Vector3(4.8, 0.24, 2.4)
+
+[sub_resource type="BoxMesh" id="Mesh_chimney"]
+size = Vector3(0.65, 2.2, 0.65)
+
+[sub_resource type="BoxMesh" id="Mesh_window"]
+size = Vector3(0.7, 0.7, 0.12)
+
+[node name="FishingHut" type="Node3D"]
+script = ExtResource("1")
+Kind = 6
+CylinderObstacle = false
+ObstacleHalfExtents = Vector3(2.35, 2.2, 1.95)
+
+[node name="DeckBase" type="MeshInstance3D" parent="."]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0.17, 0)
+material_override = ExtResource("3_dark")
+mesh = SubResource("Mesh_base")
+
+[node name="Walls" type="MeshInstance3D" parent="."]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 1.55, 0)
+material_override = ExtResource("2_wood")
+mesh = SubResource("Mesh_walls")
+
+[node name="RoofFront" type="MeshInstance3D" parent="."]
+transform = Transform3D(1, 0, 0, 0, 0.906308, -0.422618, 0, 0.422618, 0.906308, 0, 3.15, 0.92)
+material_override = ExtResource("4_roof")
+mesh = SubResource("Mesh_roof_l")
+
+[node name="RoofBack" type="MeshInstance3D" parent="."]
+transform = Transform3D(1, 0, 0, 0, 0.906308, 0.422618, 0, -0.422618, 0.906308, 0, 3.15, -0.92)
+material_override = ExtResource("4_roof")
+mesh = SubResource("Mesh_roof_l")
+
+[node name="Chimney" type="MeshInstance3D" parent="."]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 1.35, 3.55, -0.7)
+material_override = ExtResource("5_stone")
+mesh = SubResource("Mesh_chimney")
+
+[node name="GlowWindow" type="MeshInstance3D" parent="."]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -0.95, 1.75, 1.62)
+material_override = ExtResource("6_lamp")
+cast_shadow = 0
+mesh = SubResource("Mesh_window")
+
+[node name="HutLight" type="OmniLight3D" parent="."]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -0.95, 1.85, 2.15)
+light_color = Color(1, 0.76, 0.42, 1)
+light_energy = 2.6
+omni_range = 8.5

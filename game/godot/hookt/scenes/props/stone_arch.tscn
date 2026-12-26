@@ -1,0 +1,43 @@
+[gd_scene load_steps=6 format=3]
+
+[ext_resource type="Script" path="res://scripts/world/MapProp.cs" id="1"]
+[ext_resource type="Material" path="res://render/materials/ascii_stone.tres" id="2_stone"]
+
+[sub_resource type="BoxMesh" id="Mesh_pillar"]
+size = Vector3(0.95, 3.2, 0.95)
+
+[sub_resource type="BoxMesh" id="Mesh_lintel"]
+size = Vector3(4.3, 0.72, 1.1)
+
+[sub_resource type="BoxMesh" id="Mesh_cap"]
+size = Vector3(1.25, 0.28, 1.25)
+
+[node name="StoneArch" type="Node3D"]
+script = ExtResource("1")
+Kind = 2
+RegisterObstacle = false
+
+[node name="PillarL" type="MeshInstance3D" parent="."]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -1.65, 1.6, 0)
+material_override = ExtResource("2_stone")
+mesh = SubResource("Mesh_pillar")
+
+[node name="PillarR" type="MeshInstance3D" parent="."]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 1.65, 1.6, 0)
+material_override = ExtResource("2_stone")
+mesh = SubResource("Mesh_pillar")
+
+[node name="CapL" type="MeshInstance3D" parent="."]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -1.65, 3.25, 0)
+material_override = ExtResource("2_stone")
+mesh = SubResource("Mesh_cap")
+
+[node name="CapR" type="MeshInstance3D" parent="."]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 1.65, 3.25, 0)
+material_override = ExtResource("2_stone")
+mesh = SubResource("Mesh_cap")
+
+[node name="Lintel" type="MeshInstance3D" parent="."]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 3.65, 0)
+material_override = ExtResource("2_stone")
+mesh = SubResource("Mesh_lintel")

@@ -1,0 +1,65 @@
+[gd_scene load_steps=9 format=3]
+
+[ext_resource type="Script" path="res://scripts/gameplay/BoatController.cs" id="1"]
+[ext_resource type="Material" path="res://render/materials/ascii_wood.tres" id="2_wood"]
+[ext_resource type="Material" path="res://render/materials/ascii_wood_dark.tres" id="3_dark"]
+[ext_resource type="Material" path="res://render/materials/ascii_fire.tres" id="4_lamp"]
+
+[sub_resource type="BoxMesh" id="Mesh_hull"]
+size = Vector3(1.75, 0.48, 3.4)
+
+[sub_resource type="BoxMesh" id="Mesh_bow"]
+size = Vector3(1.15, 0.44, 0.95)
+
+[sub_resource type="BoxMesh" id="Mesh_bench"]
+size = Vector3(1.5, 0.12, 0.34)
+
+[sub_resource type="CylinderMesh" id="Mesh_oar"]
+top_radius = 0.04
+bottom_radius = 0.05
+height = 2.4
+
+[sub_resource type="CylinderMesh" id="Mesh_lamp"]
+top_radius = 0.13
+bottom_radius = 0.12
+height = 0.28
+
+[node name="Rowboat" type="Node3D"]
+script = ExtResource("1")
+
+[node name="Hull" type="MeshInstance3D" parent="."]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0.22, 0)
+material_override = ExtResource("2_wood")
+mesh = SubResource("Mesh_hull")
+
+[node name="Bow" type="MeshInstance3D" parent="."]
+transform = Transform3D(0.707107, 0, 0.707107, 0, 1, 0, -0.707107, 0, 0.707107, 0, 0.24, 1.75)
+material_override = ExtResource("3_dark")
+mesh = SubResource("Mesh_bow")
+
+[node name="BenchF" type="MeshInstance3D" parent="."]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0.46, 0.65)
+material_override = ExtResource("3_dark")
+mesh = SubResource("Mesh_bench")
+
+[node name="BenchB" type="MeshInstance3D" parent="."]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0.46, -0.65)
+material_override = ExtResource("3_dark")
+mesh = SubResource("Mesh_bench")
+
+[node name="OarL" type="MeshInstance3D" parent="."]
+transform = Transform3D(0.965926, 0, 0.258819, 0.258819, 0, -0.965926, 0, 1, 0, -0.68, 0.52, -0.1)
+material_override = ExtResource("2_wood")
+mesh = SubResource("Mesh_oar")
+
+[node name="BowLantern" type="MeshInstance3D" parent="."]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0.72, 1.85)
+material_override = ExtResource("4_lamp")
+cast_shadow = 0
+mesh = SubResource("Mesh_lamp")
+
+[node name="BoatLight" type="OmniLight3D" parent="."]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0.95, 1.85)
+light_color = Color(1, 0.8, 0.48, 1)
+light_energy = 2.2
+omni_range = 7.5

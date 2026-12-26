@@ -1,0 +1,35 @@
+[gd_scene load_steps=6 format=3]
+
+[ext_resource type="Script" path="res://scripts/world/MapProp.cs" id="1"]
+[ext_resource type="Material" path="res://render/materials/ascii_wood.tres" id="2_wood"]
+[ext_resource type="Material" path="res://render/materials/ascii_wood_dark.tres" id="3_dark"]
+
+[sub_resource type="CylinderMesh" id="Mesh_barrel"]
+top_radius = 0.34
+bottom_radius = 0.36
+height = 0.92
+
+[sub_resource type="BoxMesh" id="Mesh_crate"]
+size = Vector3(0.76, 0.72, 0.76)
+
+[node name="BarrelStack" type="Node3D"]
+script = ExtResource("1")
+Kind = 6
+CylinderObstacle = false
+ObstacleHalfExtents = Vector3(0.85, 0.65, 0.75)
+FadeWhenOccludingPlayer = false
+
+[node name="Barrel1" type="MeshInstance3D" parent="."]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -0.38, 0.46, 0.15)
+material_override = ExtResource("2_wood")
+mesh = SubResource("Mesh_barrel")
+
+[node name="Barrel2" type="MeshInstance3D" parent="."]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0.35, 0.46, 0.22)
+material_override = ExtResource("3_dark")
+mesh = SubResource("Mesh_barrel")
+
+[node name="Crate" type="MeshInstance3D" parent="."]
+transform = Transform3D(0.965926, 0, 0.258819, 0, 1, 0, -0.258819, 0, 0.965926, 0.02, 0.36, -0.45)
+material_override = ExtResource("2_wood")
+mesh = SubResource("Mesh_crate")
