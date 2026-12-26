@@ -32,7 +32,13 @@ public partial class FishingHud : Control
 
     private Label _statusIcons = null!;
     private Label _statusMeta = null!;
+    private Label _statusLevel = null!;
     private Label _statusCoins = null!;
+    private PanelContainer _questTrackerPanel = null!;
+    private Label _questTrackerTitle = null!;
+    private Label _questTrackerObj = null!;
+    private PanelContainer _eventBanner = null!;
+    private Label _eventBannerLabel = null!;
     private Label _landmarkLabel = null!;
     private Label _perfLabel = null!;
     private Label _prompt = null!;
@@ -73,6 +79,8 @@ public partial class FishingHud : Control
         MouseFilter = MouseFilterEnum.Ignore;
 
         BuildTopLeft();
+        BuildQuestTracker();
+        BuildEventBanner();
         BuildLandmarkBanner();
         BuildPerfLabel();
         BuildBottomPrompts();
@@ -85,6 +93,8 @@ public partial class FishingHud : Control
     {
         float dt = (float)delta;
         _uiTime += dt;
+        if (_fishing != null && !GodotObject.IsInstanceValid(_fishing)) _fishing = null;
+        if (_player != null && !GodotObject.IsInstanceValid(_player)) _player = null;
         _fishing ??= GetTree().GetFirstNodeInGroup("fishing_controller") as FishingController;
         _player ??= GetTree().GetFirstNodeInGroup("player") as PlayerController;
         _view ??= GetTree().GetFirstNodeInGroup("ascii_view") as Render.AsciiView;
@@ -93,6 +103,8 @@ public partial class FishingHud : Control
         if (!Visible || _fishing == null || GameSession.Instance == null) return;
 
         UpdateTopLeft();
+        UpdateQuestTracker();
+        UpdateEventBanner();
         UpdateLandmark(dt);
         UpdatePerfOverlay();
         UpdateStatePanels(dt);
@@ -114,9 +126,39 @@ public partial class FishingHud : Control
             ? $"{g.CurrentBait.Name} x{g.Profile.BaitCounts.GetValueOrDefault(g.CurrentBait.Id)}"
             : "No Bait";
 
+        string enchPrefix = g.CurrentEnchant is not null ? $"★ {g.CurrentEnchant.Name} " : "";
         _statusIcons.Text = $"★  {weatherIcon}  {todIcon}";
-        _statusMeta.Text = $"{g.CurrentRod.Name} · {baitText}";
+        _statusMeta.Text = $"{enchPrefix}{g.CurrentRod.Name} · {baitText}";
+        _statusLevel.Text = $"Level {g.Profile.Level}  ·  {g.Profile.Xp}/{g.Profile.XpToNextLevel} XP";
         _statusCoins.Text = $"{g.Profile.Coins:N0} C$";
+    }
+
+    private void UpdateQuestTracker()
+    {
+        var g = GameSession.Instance;
+        var q = Hookt.Core.Economy.QuestCatalog.Find(g.Profile.TrackedQuestId);
+        if (q == null)
+        {
+            _questTrackerPanel.Visible = false;
+            return;
+        }
+        var qp = g.Profile.GetQuestProgress(q.Id);
+        if (qp.Claimed)
+        {
+            _questTrackerPanel.Visible = false;
+            return;
+        }
+        bool ready = g.Profile.IsQuestReadyToClaim(q);
+        _questTrackerPanel.Visible = true;
+        _questTrackerTitle.Text = ready ? $"★ {q.Title} (READY!)" : $"◈ {q.Title}";
+        _questTrackerTitle.AddThemeColorOverride("font_color", ready ? UiTheme.AccentGold : UiTheme.AccentCyan);
+        string prog = q.Kind == Hookt.Core.Economy.QuestObjectiveKind.CatchMinWeightKg
+            ? $"{qp.Current:F1}/{q.TargetValue:F1} kg"
+            : $"{Mathf.FloorToInt((float)qp.Current)}/{Mathf.RoundToInt((float)q.TargetValue)}";
+        _questTrackerObj.Text = ready
+            ? "Press [Q] to claim reward!"
+            : $"{q.ObjectiveText} ({prog})";
+        _questTrackerObj.AddThemeColorOverride("font_color", ready ? UiTheme.AccentMint : UiTheme.TextSecondary);
     }
 
     private void UpdateLandmark(float dt)
@@ -124,15 +166,34 @@ public partial class FishingHud : Control
         if (_player != null)
         {
             var p = _player.GlobalPosition;
-            string area = p switch
+            var atoll = PlayerController.ObsidianAtollCenter;
+            float distAtoll = new Vector2(p.X - atoll.X, p.Z - atoll.Z).Length();
+            float distStarter = new Vector2(p.X, p.Z).Length();
+
+            string area;
+            if (_player.IsInBoat && distAtoll > 21f && distStarter > 23f)
             {
-                { X: > 17.5f } => "EAST ISLET",
-                { X: > 8.0f, Z: < -4.0f } => "CLIFF OVERLOOK",
-                { X: < -10.5f, Z: > 1.5f } => "SHELTERED COVE",
-                { X: < -4.5f, Z: < -6.5f } => "PINE GROVE",
-                { Z: > 10.5f } => "SOUTH PIER",
-                _ => "CAMPFIRE MEADOW",
-            };
+                area = "OPEN SEA";
+            }
+            else if (distAtoll < 28f)
+            {
+                var rel = p - atoll;
+                area = rel.X < -10.5f ? "ATOLL LANDING PIER"
+                    : rel.X > 6.5f ? "LIGHTHOUSE PROMONTORY"
+                    : "OBSIDIAN CALDERA";
+            }
+            else
+            {
+                area = p switch
+                {
+                    { X: > 17.5f } => "EAST ISLET",
+                    { X: > 8.0f, Z: < -4.0f } => "CLIFF OVERLOOK",
+                    { X: < -10.5f, Z: > 1.5f } => "SHELTERED COVE",
+                    { X: < -4.5f, Z: < -6.5f } => "PINE GROVE",
+                    { Z: > 10.5f } => "SOUTH PIER",
+                    _ => "CAMPFIRE MEADOW",
+                };
+            }
             if (area != _currentLandmark)
             {
                 _currentLandmark = area;
@@ -181,11 +242,65 @@ public partial class FishingHud : Control
 
         if (st == FishingState.Idle)
         {
-            _prompt.Visible = true;
-            _prompt.Text = _fishing.CanCastNow
-                ? "≈  [ Hold Left Click over water to cast ]  ≈"
-                : "Walk to shore, dock, or cliff edge and aim over water";
-            _prompt.Modulate = _fishing.CanCastNow ? UiTheme.AccentCyan : UiTheme.TextMuted;
+            var dlg = GetTree().GetFirstNodeInGroup("dialogue_overlay") as DialogueOverlay;
+            if (dlg?.IsOpen ?? false)
+            {
+                _prompt.Visible = false;
+            }
+            else if (_player is { IsInBoat: true, BoardedBoat: { } activeBoat })
+            {
+                _prompt.Visible = true;
+                if (activeBoat.CanDisembarkNow)
+                {
+                    _prompt.Text = "⛵  [Click shore or press E to Disembark]  ·  Click water to sail  ⛵";
+                    _prompt.Modulate = UiTheme.AccentGold;
+                }
+                else
+                {
+                    var p = _player.GlobalPosition;
+                    var atoll = PlayerController.ObsidianAtollCenter;
+                    float dAtoll = new Vector2(atoll.X - p.X, atoll.Z - p.Z).Length();
+                    float dStarter = new Vector2(-p.X, -p.Z).Length();
+                    bool headToAtoll = dAtoll > 18f && (dStarter < dAtoll + 6f);
+                    Vector3 dest = headToAtoll ? atoll : Vector3.Zero;
+                    string destName = headToAtoll ? "Obsidian Atoll" : "Starter Isle";
+                    float distM = Mathf.Round(new Vector2(dest.X - p.X, dest.Z - p.Z).Length());
+                    string bearing = FormatCompassBearing(dest.X - p.X, dest.Z - p.Z);
+                    _prompt.Text = $"⛵  Click water to sail  ·  {destName} {bearing} ({distM:F0}m)  ⛵";
+                    _prompt.Modulate = UiTheme.AccentCyan;
+                }
+            }
+            else
+            {
+                BoatController? nearBoat = null;
+                foreach (Node n in GetTree().GetNodesInGroup("boats"))
+                    if (n is BoatController { IsPlayerInRange: true } bc) { nearBoat = bc; break; }
+
+                World.NpcProp? nearNpc = null;
+                foreach (Node n in GetTree().GetNodesInGroup("npcs"))
+                    if (n is World.NpcProp { IsPlayerInRange: true } npc) { nearNpc = npc; break; }
+
+                if (nearBoat != null)
+                {
+                    _prompt.Visible = true;
+                    _prompt.Text = "⛵  [Click Rowboat or press E to Board]  ⛵";
+                    _prompt.Modulate = UiTheme.AccentCyan;
+                }
+                else if (nearNpc != null)
+                {
+                    _prompt.Visible = true;
+                    _prompt.Text = $"◈  [Click or press E] Talk to {nearNpc.DisplayName}  ◈";
+                    _prompt.Modulate = UiTheme.AccentGold;
+                }
+                else
+                {
+                    _prompt.Visible = true;
+                    _prompt.Text = _fishing.CanCastNow
+                        ? "≈  [Click land to walk · Hold LMB over water to cast]  ≈"
+                        : "Click land to walk to shore, pier, or Rowboat";
+                    _prompt.Modulate = _fishing.CanCastNow ? UiTheme.AccentCyan : UiTheme.TextMuted;
+                }
+            }
         }
         else if (st == FishingState.Waiting)
         {
@@ -289,8 +404,19 @@ public partial class FishingHud : Control
             string mutPrefix = c.Mutation is not null ? $"{c.Mutation.Name} " : "";
             _revealTitle.Text = $"{mutPrefix}{c.Fish.Name}";
             _revealTitle.AddThemeColorOverride("font_color", rCol);
-            _revealMeta.Text = $"{c.WeightKg:F2} kg   ·   +{c.Value:N0} C$   ·   [Click to continue]";
+            string xpText = _fishing.LastXpGained > 0 ? $"   ·   +{_fishing.LastXpGained} XP" : "";
+            string lvlText = _fishing.LastLevelsGained > 0 ? $"  ★ LV {GameSession.Instance.Profile.Level}!" : "";
+            _revealMeta.Text = $"{c.WeightKg:F2} kg   ·   +{c.Value:N0} C${xpText}{lvlText}   ·   [Click]";
         }
+    }
+
+    private static string FormatCompassBearing(float dx, float dz)
+    {
+        // Map +X = East, -X = West, +Z = South, -Z = North
+        float deg = Mathf.RadToDeg(Mathf.Atan2(dx, -dz));
+        if (deg < 0f) deg += 360f;
+        string[] dirs = ["N", "NE", "E", "SE", "S", "SW", "W", "NW"];
+        return dirs[Mathf.RoundToInt(deg / 45f) % 8];
     }
 
     private static string BuildWaveStrip(int shift, int len)
@@ -311,25 +437,82 @@ public partial class FishingHud : Control
             AnchorRight = 1f,
             AnchorTop = 1f,
             AnchorBottom = 1f,
-            OffsetLeft = -270,
+            OffsetLeft = -290,
             OffsetRight = -18,
-            OffsetTop = -88,
-            OffsetBottom = -14,
+            OffsetTop = -108,
+            OffsetBottom = -12,
             MouseFilter = MouseFilterEnum.Ignore,
         };
         box.AddThemeConstantOverride("separation", 2);
 
         _statusIcons = UiTheme.MakeLabel("", 16, UiTheme.TextPrimary);
         _statusIcons.HorizontalAlignment = HorizontalAlignment.Right;
-        _statusMeta = UiTheme.MakeLabel("", 12, UiTheme.AccentAmber);
+        _statusMeta = UiTheme.MakeLabel("", 11, UiTheme.TextSecondary);
         _statusMeta.HorizontalAlignment = HorizontalAlignment.Right;
+        _statusLevel = UiTheme.MakeLabel("", 15, UiTheme.AccentAmber);
+        _statusLevel.HorizontalAlignment = HorizontalAlignment.Right;
         _statusCoins = UiTheme.MakeLabel("", 20, new Color("f7f2c8"));
         _statusCoins.HorizontalAlignment = HorizontalAlignment.Right;
 
         box.AddChild(_statusIcons);
         box.AddChild(_statusMeta);
+        box.AddChild(_statusLevel);
         box.AddChild(_statusCoins);
         AddChild(box);
+    }
+
+    private void BuildQuestTracker()
+    {
+        _questTrackerPanel = UiTheme.MakePanel(new Color("64e8ff", 0.35f), padX: 12, padY: 8, deep: false);
+        _questTrackerPanel.AnchorLeft = 0f;
+        _questTrackerPanel.AnchorTop = 0f;
+        _questTrackerPanel.OffsetLeft = 16;
+        _questTrackerPanel.OffsetTop = 52;
+        _questTrackerPanel.CustomMinimumSize = new Vector2(260, 0);
+        _questTrackerPanel.MouseFilter = MouseFilterEnum.Ignore;
+
+        var vbox = new VBoxContainer { MouseFilter = MouseFilterEnum.Ignore };
+        vbox.AddThemeConstantOverride("separation", 3);
+        _questTrackerTitle = UiTheme.MakeLabel("", 13, UiTheme.AccentCyan);
+        _questTrackerObj = UiTheme.MakeLabel("", 11, UiTheme.TextSecondary);
+        _questTrackerObj.AutowrapMode = TextServer.AutowrapMode.Word;
+        _questTrackerObj.CustomMinimumSize = new Vector2(240, 0);
+        vbox.AddChild(_questTrackerTitle);
+        vbox.AddChild(_questTrackerObj);
+        _questTrackerPanel.AddChild(vbox);
+        AddChild(_questTrackerPanel);
+    }
+
+    private void BuildEventBanner()
+    {
+        _eventBanner = UiTheme.MakePanel(UiTheme.BorderAccent, padX: 20, padY: 6, deep: true);
+        _eventBanner.AnchorLeft = 0.5f;
+        _eventBanner.AnchorRight = 0.5f;
+        _eventBanner.AnchorTop = 0f;
+        _eventBanner.OffsetLeft = -380;
+        _eventBanner.OffsetRight = 380;
+        _eventBanner.OffsetTop = 10;
+        _eventBanner.Visible = false;
+        _eventBanner.MouseFilter = MouseFilterEnum.Ignore;
+
+        _eventBannerLabel = UiTheme.MakeLabel("", 14, UiTheme.AccentMint);
+        _eventBannerLabel.HorizontalAlignment = HorizontalAlignment.Center;
+        _eventBanner.AddChild(_eventBannerLabel);
+        AddChild(_eventBanner);
+    }
+
+    private void UpdateEventBanner()
+    {
+        var ev = GameSession.Instance?.ActiveEvent;
+        _eventBanner.Visible = ev != null;
+        if (ev == null) return;
+
+        Color accent = new(ev.AccentHex);
+        int secs = Mathf.CeilToInt(GameSession.Instance!.EventTimeRemaining);
+        string timer = $"{secs / 60}:{secs % 60:D2}";
+        _eventBanner.AddThemeStyleboxOverride("panel", UiTheme.MakeBox(UiTheme.BgDeep, accent, padX: 18, padY: 6));
+        _eventBannerLabel.Text = $"✦  {ev.Announcement}  [{timer}]";
+        _eventBannerLabel.AddThemeColorOverride("font_color", accent);
     }
 
     private void BuildLandmarkBanner()
@@ -342,8 +525,8 @@ public partial class FishingHud : Control
         _landmarkLabel.AnchorBottom = 0f;
         _landmarkLabel.OffsetLeft = -200;
         _landmarkLabel.OffsetRight = 200;
-        _landmarkLabel.OffsetTop = 18;
-        _landmarkLabel.OffsetBottom = 42;
+        _landmarkLabel.OffsetTop = 48;
+        _landmarkLabel.OffsetBottom = 72;
         _landmarkLabel.Visible = false;
         AddChild(_landmarkLabel);
     }

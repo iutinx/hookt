@@ -54,10 +54,29 @@ public partial class PlayerController : Node3D
     private Shader? _charShader;
 
     private UI.MenuOverlay? _menu;
+    private UI.QuestBookOverlay? _quests;
+    private UI.DialogueOverlay? _dialogue;
     private UI.TitlePauseOverlay? _titlePause;
     private FishingController? _fishing;
     private WorldLighting? _lighting;
     private AsciiView? _view;
+    private FreeGlyphFx? _fx;
+    private float _footstepCooldown;
+    private OmniLight3D _hipLight = null!;
+    private string _lastLanternId = "";
+
+    public BoatController? BoardedBoat { get; private set; }
+    public bool IsInBoat => BoardedBoat != null;
+    public static readonly Vector3 ObsidianAtollCenter = new(46f, 0f, 50f);
+
+    private Vector3? _walkTarget;
+    private NpcProp? _pendingTalkNpc;
+    private BoatController? _pendingBoardBoat;
+    private bool _walkHoldActive;
+    private float _stuckTimer;
+    private Vector3 _lastCheckPos;
+    private MultiMeshInstance3D _groundMarker = null!;
+    private MultiMesh _groundMarkerMm = null!;
 
     private float _animTime;
     private float _speedSmooth;
@@ -85,9 +104,176 @@ public partial class PlayerController : Node3D
         _visual = new Node3D { Name = "Visual" };
         AddChild(_visual);
 
+        _hipLight = new OmniLight3D
+        {
+            Name = "HipLanternLight",
+            Position = new Vector3(0.28f, 1.05f, 0.15f),
+            Visible = false,
+        };
+        _visual.AddChild(_hipLight);
+
         if (!TryLoadSkeletalModel())
             BuildFallbackPlaceholder();
+        BuildWalkMarkerVisual();
+
+        if (System.Array.IndexOf(OS.GetCmdlineUserArgs(), "--board") >= 0)
+            CallDeferred(nameof(AutoBoardNearestBoat));
     }
+
+    private void AutoBoardNearestBoat()
+    {
+        foreach (Node n in GetTree().GetNodesInGroup("boats"))
+            if (n is BoatController boat) { BoardBoat(boat); break; }
+    }
+
+    public void BoardBoat(BoatController boat)
+    {
+        if (IsInBoat || !boat.Board(this)) return;
+        BoardedBoat = boat;
+        _walkTarget = null;
+        _pendingTalkNpc = null;
+        _pendingBoardBoat = null;
+        _walkHoldActive = false;
+        _groundMarker.Visible = false;
+        if (GetTree().GetFirstNodeInGroup("iso_camera") is IsoCamera iso)
+            iso.SetZoomTarget(0.76f);
+    }
+
+    public bool DisembarkFromBoat()
+    {
+        if (BoardedBoat == null) return false;
+        if (!BoardedBoat.TryDisembark(out Vector3 landPos)) return false;
+        BoardedBoat = null;
+        Position = landPos;
+        _walkTarget = null;
+        if (GetTree().GetFirstNodeInGroup("iso_camera") is IsoCamera iso)
+            iso.SetZoomTarget(1.0f);
+        return true;
+    }
+
+    public override void _UnhandledInput(InputEvent e)
+    {
+        if (IsUiBlocking()) return;
+
+        if (e is InputEventKey { Pressed: true, Echo: false, Keycode: Key.E })
+        {
+            if (IsInBoat)
+            {
+                if (DisembarkFromBoat())
+                    GetViewport().SetInputAsHandled();
+                return;
+            }
+            if (!MovementLocked)
+            {
+                foreach (Node n in GetTree().GetNodesInGroup("boats"))
+                {
+                    if (n is BoatController { IsPlayerInRange: true } boat)
+                    {
+                        BoardBoat(boat);
+                        GetViewport().SetInputAsHandled();
+                        return;
+                    }
+                }
+            }
+            return;
+        }
+
+        if (IsInBoat || MovementLocked) return;
+
+        if (e is InputEventMouseButton { ButtonIndex: MouseButton.Left or MouseButton.Right } mb)
+        {
+            if (mb.Pressed)
+            {
+                bool isRight = mb.ButtonIndex == MouseButton.Right;
+                if (TrySetWalkTargetFromScreen(mb.Position, allowWaterWalk: isRight))
+                {
+                    _walkHoldActive = true;
+                    GetViewport().SetInputAsHandled();
+                }
+            }
+            else
+            {
+                _walkHoldActive = false;
+            }
+        }
+        else if (e is InputEventMouseMotion mm && _walkHoldActive)
+        {
+            bool isRight = Input.IsMouseButtonPressed(MouseButton.Right);
+            TrySetWalkTargetFromScreen(mm.Position, allowWaterWalk: isRight);
+        }
+    }
+
+    private bool TrySetWalkTargetFromScreen(Vector2 screenPos, bool allowWaterWalk)
+    {
+        _view ??= GetTree().GetFirstNodeInGroup("ascii_view") as AsciiView;
+        if (_view == null) return false;
+        if (!_view.ScreenToWorld(screenPos, out Vector3 hit, out bool hitLand)) return false;
+
+        // 1. Check if clicking a moored Rowboat to walk over & board it!
+        foreach (Node n in GetTree().GetNodesInGroup("boats"))
+        {
+            if (n is BoatController boat && !boat.IsPlayerAboard)
+            {
+                float d = new Vector2(hit.X - boat.GlobalPosition.X, hit.Z - boat.GlobalPosition.Z).Length();
+                if (d <= 2.9f)
+                {
+                    if (boat.IsPlayerInRange)
+                    {
+                        BoardBoat(boat);
+                    }
+                    else
+                    {
+                        _pendingBoardBoat = boat;
+                        _pendingTalkNpc = null;
+                        _walkTarget = boat.GlobalPosition;
+                        _stuckTimer = 0f;
+                    }
+                    return true;
+                }
+            }
+        }
+
+        // 2. Check if clicking an NPC to walk over & talk!
+        foreach (Node n in GetTree().GetNodesInGroup("npcs"))
+        {
+            if (n is NpcProp npc)
+            {
+                float d = new Vector2(hit.X - npc.GlobalPosition.X, hit.Z - npc.GlobalPosition.Z).Length();
+                if (d <= 1.9f)
+                {
+                    if (npc.IsPlayerInRange)
+                    {
+                        FacePoint(npc.GlobalPosition);
+                        _dialogue ??= GetTree().GetFirstNodeInGroup("dialogue_overlay") as UI.DialogueOverlay;
+                        _dialogue?.OpenForNpc(npc);
+                    }
+                    else
+                    {
+                        _pendingTalkNpc = npc;
+                        _pendingBoardBoat = null;
+                        _walkTarget = npc.GlobalPosition;
+                        _stuckTimer = 0f;
+                    }
+                    return true;
+                }
+            }
+        }
+
+        // 3. Left Click on water is reserved for FishingController casting; land or Right Click walks!
+        if (!hitLand && !allowWaterWalk) return false;
+
+        _pendingTalkNpc = null;
+        _pendingBoardBoat = null;
+        _walkTarget = hit;
+        _stuckTimer = 0f;
+        return true;
+    }
+
+    private bool IsUiBlocking() =>
+        (_menu?.IsOpen ?? false)
+        || (_quests?.IsOpen ?? false)
+        || (_dialogue?.IsOpen ?? false)
+        || (_titlePause?.IsBlockingGameplay ?? false);
 
     public void FacePoint(Vector3 worldPoint)
     {
@@ -105,45 +291,248 @@ public partial class PlayerController : Node3D
         _animTime += dt;
 
         _menu ??= GetTree().GetFirstNodeInGroup("menu_overlay") as UI.MenuOverlay;
+        _quests ??= GetTree().GetFirstNodeInGroup("quest_book_overlay") as UI.QuestBookOverlay;
+        _dialogue ??= GetTree().GetFirstNodeInGroup("dialogue_overlay") as UI.DialogueOverlay;
         _titlePause ??= GetTree().GetFirstNodeInGroup("title_pause_overlay") as UI.TitlePauseOverlay;
         _fishing ??= GetTree().GetFirstNodeInGroup("fishing_controller") as FishingController;
         _lighting ??= GetTree().GetFirstNodeInGroup("world_lighting") as WorldLighting;
         _view ??= GetTree().GetFirstNodeInGroup("ascii_view") as AsciiView;
+        _fx ??= GetTree().GetFirstNodeInGroup("free_glyph_fx") as FreeGlyphFx;
 
         SyncShaderParams();
         SyncRodColors();
+        SyncHipLantern();
 
-        bool canMove = !MovementLocked && !(_menu?.IsOpen ?? false) && !(_titlePause?.IsBlockingGameplay ?? false);
+        bool uiBlocking = IsUiBlocking();
+        bool canMove = !MovementLocked && !uiBlocking;
         bool isMoving = false;
 
-        if (canMove)
+        if (IsInBoat && BoardedBoat != null)
         {
-            var input = Vector2.Zero;
-            if (Input.IsKeyPressed(Key.W) || Input.IsKeyPressed(Key.Up)) input.Y -= 1;
-            if (Input.IsKeyPressed(Key.S) || Input.IsKeyPressed(Key.Down)) input.Y += 1;
-            if (Input.IsKeyPressed(Key.A) || Input.IsKeyPressed(Key.Left)) input.X -= 1;
-            if (Input.IsKeyPressed(Key.D) || Input.IsKeyPressed(Key.Right)) input.X += 1;
-
-            if (input != Vector2.Zero)
+            Position = BoardedBoat.SeatWorldPos;
+            float boatYaw = BoardedBoat.Rotation.Y;
+            _visual.Rotation = new Vector3(0f, Mathf.LerpAngle(_visual.Rotation.Y, boatYaw, Mathf.Min(1f, dt * 10f)), 0f);
+            FacingDir = new Vector3(Mathf.Sin(boatYaw), 0f, Mathf.Cos(boatYaw));
+            _groundMarker.Visible = false;
+        }
+        else
+        {
+            if (uiBlocking || MovementLocked)
             {
-                isMoving = true;
-                var dir = new Vector3(input.X, 0f, input.Y).Rotated(Vector3.Up, Mathf.DegToRad(45f)).Normalized();
-                var step = dir * MoveSpeed * dt;
-                var p = Position;
+                _walkHoldActive = false;
+                if (MovementLocked) _walkTarget = null;
+            }
+            else if (_walkHoldActive)
+            {
+                bool isRight = Input.IsMouseButtonPressed(MouseButton.Right);
+                TrySetWalkTargetFromScreen(GetViewport().GetMousePosition(), allowWaterWalk: isRight);
+            }
 
-                if (IslandGeometry.IsWalkable(p.X + step.X, p.Z, p.Y)) p.X += step.X;
-                if (IslandGeometry.IsWalkable(p.X, p.Z + step.Z, p.Y)) p.Z += step.Z;
-                p.Y = Mathf.Lerp(p.Y, IslandGeometry.GroundHeight(p.X, p.Z, p.Y), Mathf.Min(1f, dt * 18f));
-                Position = p;
+            if (canMove && _walkTarget is { } target)
+            {
+                if (_pendingBoardBoat != null && _pendingBoardBoat.IsPlayerInRange)
+                {
+                    var b = _pendingBoardBoat;
+                    _pendingBoardBoat = null;
+                    _walkTarget = null;
+                    BoardBoat(b);
+                }
+                else if (_pendingTalkNpc != null && _pendingTalkNpc.IsPlayerInRange)
+                {
+                    var npc = _pendingTalkNpc;
+                    _pendingTalkNpc = null;
+                    _walkTarget = null;
+                    FacePoint(npc.GlobalPosition);
+                    _dialogue ??= GetTree().GetFirstNodeInGroup("dialogue_overlay") as UI.DialogueOverlay;
+                    _dialogue?.OpenForNpc(npc);
+                }
+                else
+                {
+                    Vector3 toTarget = new(target.X - Position.X, 0f, target.Z - Position.Z);
+                    float dist = toTarget.Length();
+                    if (dist <= 0.28f)
+                    {
+                        _walkTarget = null;
+                        _pendingTalkNpc = null;
+                        _pendingBoardBoat = null;
+                    }
+                    else
+                    {
+                        var dir = toTarget / dist;
+                        float stepDist = Mathf.Min(dist, MoveSpeed * dt);
+                        var step = dir * stepDist;
+                        var p = Position;
+                        var before = p;
 
-                FacingDir = dir;
-                float targetYaw = Mathf.Atan2(dir.X, dir.Z);
-                _visual.Rotation = new Vector3(0f, Mathf.LerpAngle(_visual.Rotation.Y, targetYaw, Mathf.Min(1f, dt * 12f)), 0f);
+                        if (IslandGeometry.IsWalkable(p.X + step.X, p.Z, p.Y)) p.X += step.X;
+                        if (IslandGeometry.IsWalkable(p.X, p.Z + step.Z, p.Y)) p.Z += step.Z;
+                        p.Y = Mathf.Lerp(p.Y, IslandGeometry.GroundHeight(p.X, p.Z, p.Y), Mathf.Min(1f, dt * 18f));
+                        Position = p;
+
+                        float moved = new Vector2(p.X - before.X, p.Z - before.Z).Length();
+                        if (moved > 0.002f)
+                        {
+                            isMoving = true;
+                            _stuckTimer = 0f;
+                            FacingDir = dir;
+                            float targetYaw = Mathf.Atan2(dir.X, dir.Z);
+                            _visual.Rotation = new Vector3(0f, Mathf.LerpAngle(_visual.Rotation.Y, targetYaw, Mathf.Min(1f, dt * 14f)), 0f);
+
+                            _footstepCooldown -= dt;
+                            if (_footstepCooldown <= 0f)
+                            {
+                                _fx?.SpawnFootstepDust(Position);
+                                _footstepCooldown = 0.28f;
+                            }
+                        }
+                        else
+                        {
+                            // Stop cleanly if we reached a shoreline edge or obstacle.
+                            _stuckTimer += dt;
+                            if (_stuckTimer > 0.18f && !_walkHoldActive)
+                            {
+                                _walkTarget = null;
+                                _pendingTalkNpc = null;
+                                _pendingBoardBoat = null;
+                            }
+                        }
+                    }
+                }
+            }
+            UpdateWalkMarkerVisual();
+        }
+
+        SyncCurrentRegion();
+        _speedSmooth = Mathf.Lerp(_speedSmooth, isMoving ? 1f : 0f, Mathf.Min(1f, dt * 10f));
+        UpdateAnimations(dt);
+    }
+
+    private void SyncCurrentRegion()
+    {
+        var g = GameSession.Instance;
+        if (g == null) return;
+        float distAtoll = new Vector2(GlobalPosition.X - ObsidianAtollCenter.X, GlobalPosition.Z - ObsidianAtollCenter.Z).Length();
+        string desired = distAtoll < 32f ? "region_abyss_atoll" : "region_starter";
+        if (g.CurrentRegion.Id != desired)
+            g.SetRegion(desired);
+    }
+
+    private void BuildWalkMarkerVisual()
+    {
+        var mat = new ShaderMaterial { Shader = GD.Load<Shader>("res://render/shaders/fx_glyph.gdshader") };
+        mat.SetShaderParameter("atlas", GD.Load<Texture2D>("res://render/glyph_atlas.png"));
+        _groundMarkerMm = new MultiMesh
+        {
+            TransformFormat = MultiMesh.TransformFormatEnum.Transform3D,
+            UseColors = true,
+            UseCustomData = true,
+            Mesh = new QuadMesh { Size = new Vector2(0.24f, 0.34f), Material = mat },
+            InstanceCount = 5,
+        };
+        _groundMarker = new MultiMeshInstance3D
+        {
+            Name = "WalkWaypoint",
+            Multimesh = _groundMarkerMm,
+            Layers = GlyphTag.FxLayer,
+            CastShadow = GeometryInstance3D.ShadowCastingSetting.Off,
+            Visible = false,
+            TopLevel = true,
+        };
+        AddChild(_groundMarker);
+    }
+
+    private void UpdateWalkMarkerVisual()
+    {
+        if (_walkTarget is not { } target || IsInBoat)
+        {
+            _groundMarker.Visible = false;
+            return;
+        }
+        _groundMarker.Visible = true;
+        var flat = Basis.FromEuler(new Vector3(-Mathf.Pi * 0.5f, Mathf.DegToRad(45f), 0f));
+        float y = Mathf.Max(MapQuery.WaterY + 0.08f, target.Y + 0.08f);
+        Color col = new("ffd166", 0.90f);
+
+        _groundMarkerMm.SetInstanceTransform(0, new Transform3D(flat, new Vector3(target.X, y, target.Z)));
+        _groundMarkerMm.SetInstanceColor(0, col);
+        _groundMarkerMm.SetInstanceCustomData(0, new Color(5f, 0f, 0f, 0f)); // '+'
+
+        float r = 0.38f + 0.08f * Mathf.Sin(_animTime * 6f);
+        for (int i = 0; i < 4; i++)
+        {
+            float a = _animTime * 1.8f + i * (Mathf.Pi * 0.5f);
+            Vector3 p = new(target.X + Mathf.Cos(a) * r, y, target.Z + Mathf.Sin(a) * r);
+            _groundMarkerMm.SetInstanceTransform(i + 1, new Transform3D(flat.Scaled(Vector3.One * 0.72f), p));
+            _groundMarkerMm.SetInstanceColor(i + 1, new Color(col.R, col.G, col.B, 0.65f));
+            _groundMarkerMm.SetInstanceCustomData(i + 1, new Color(1f, 0f, 0f, 0f)); // '.'
+        }
+    }
+
+    private void SyncHipLantern()
+    {
+        var lantern = GameSession.Instance?.CurrentLantern;
+        if (lantern == null) return;
+        if (lantern.Id != _lastLanternId)
+        {
+            _lastLanternId = lantern.Id;
+            bool active = lantern.LightEnergy > 0.01f;
+            _hipLight.Visible = active;
+            if (active)
+            {
+                _hipLight.LightColor = new Color(lantern.LightHex);
+                _hipLight.OmniRange = lantern.LightRange;
+            }
+        }
+        if (_hipLight.Visible)
+        {
+            float day = _lighting?.DayFactor ?? 0f;
+            float flick = _lighting?.CurrentFireFlicker ?? 1f;
+            // Bright warm halo at night, subtle soft glow in daylight.
+            _hipLight.LightEnergy = lantern.LightEnergy * flick * Mathf.Lerp(1.0f, 0.25f, day);
+        }
+    }
+
+    public override void _UnhandledKeyInput(InputEvent e)
+    {
+        if (e is not InputEventKey { Pressed: true, Echo: false, Keycode: Key.E }) return;
+        if (MovementLocked || IsUiBlocking()) return;
+
+        // If aboard a boat, [E] disembarks onto nearby shore/pier!
+        if (IsInBoat)
+        {
+            if (DisembarkFromBoat())
+                GetViewport().SetInputAsHandled();
+            return;
+        }
+
+        // Check nearby moored Rowboat to board.
+        foreach (Node n in GetTree().GetNodesInGroup("boats"))
+        {
+            if (n is BoatController { IsPlayerInRange: true } boat)
+            {
+                BoardBoat(boat);
+                GetViewport().SetInputAsHandled();
+                return;
             }
         }
 
-        _speedSmooth = Mathf.Lerp(_speedSmooth, isMoving ? 1f : 0f, Mathf.Min(1f, dt * 10f));
-        UpdateAnimations(dt);
+        NpcProp? nearest = null;
+        float bestDist = float.PositiveInfinity;
+        foreach (Node n in GetTree().GetNodesInGroup("npcs"))
+        {
+            if (n is NpcProp { IsPlayerInRange: true } npc)
+            {
+                float d = GlobalPosition.DistanceSquaredTo(npc.GlobalPosition);
+                if (d < bestDist) { bestDist = d; nearest = npc; }
+            }
+        }
+        if (nearest != null)
+        {
+            FacePoint(nearest.GlobalPosition);
+            _dialogue ??= GetTree().GetFirstNodeInGroup("dialogue_overlay") as UI.DialogueOverlay;
+            _dialogue?.OpenForNpc(nearest);
+            GetViewport().SetInputAsHandled();
+        }
     }
 
     // =========================================================================
