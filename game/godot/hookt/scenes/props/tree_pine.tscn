@@ -1,7 +1,50 @@
-[gd_scene load_steps=2 format=3]
+[gd_scene load_steps=8 format=3]
 
 [ext_resource type="Script" path="res://scripts/world/MapProp.cs" id="1"]
+[ext_resource type="Material" path="res://render/materials/ascii_wood_dark.tres" id="2_wood"]
+[ext_resource type="Material" path="res://render/materials/ascii_foliage_pine.tres" id="3_pine"]
+
+[sub_resource type="CylinderMesh" id="Mesh_trunk"]
+top_radius = 0.22
+bottom_radius = 0.34
+height = 2.6
+
+[sub_resource type="CylinderMesh" id="Mesh_tier1"]
+top_radius = 0.24
+bottom_radius = 1.65
+height = 2.0
+
+[sub_resource type="CylinderMesh" id="Mesh_tier2"]
+top_radius = 0.16
+bottom_radius = 1.3
+height = 1.8
+
+[sub_resource type="CylinderMesh" id="Mesh_tier3"]
+top_radius = 0.04
+bottom_radius = 0.85
+height = 1.5
 
 [node name="PineTree" type="Node3D"]
 script = ExtResource("1")
 Kind = 1
+ObstacleHalfExtents = Vector3(0.52, 1.5, 0.52)
+
+[node name="Trunk" type="MeshInstance3D" parent="."]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 1.3, 0)
+material_override = ExtResource("2_wood")
+mesh = SubResource("Mesh_trunk")
+
+[node name="Tier1" type="MeshInstance3D" parent="."]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 2.3, 0)
+material_override = ExtResource("3_pine")
+mesh = SubResource("Mesh_tier1")
+
+[node name="Tier2" type="MeshInstance3D" parent="."]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 3.55, 0)
+material_override = ExtResource("3_pine")
+mesh = SubResource("Mesh_tier2")
+
+[node name="Tier3" type="MeshInstance3D" parent="."]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 4.65, 0)
+material_override = ExtResource("3_pine")
+mesh = SubResource("Mesh_tier3")

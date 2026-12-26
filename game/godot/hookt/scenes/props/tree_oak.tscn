@@ -1,7 +1,47 @@
-[gd_scene load_steps=2 format=3]
+[gd_scene load_steps=8 format=3]
 
 [ext_resource type="Script" path="res://scripts/world/MapProp.cs" id="1"]
+[ext_resource type="Material" path="res://render/materials/ascii_wood_dark.tres" id="2_wood"]
+[ext_resource type="Material" path="res://render/materials/ascii_foliage.tres" id="3_leaf"]
+
+[sub_resource type="CylinderMesh" id="Mesh_trunk"]
+top_radius = 0.28
+bottom_radius = 0.42
+height = 3.1
+
+[sub_resource type="SphereMesh" id="Mesh_canopy1"]
+radius = 1.95
+height = 3.2
+
+[sub_resource type="SphereMesh" id="Mesh_canopy2"]
+radius = 1.4
+height = 2.4
+
+[sub_resource type="SphereMesh" id="Mesh_canopy3"]
+radius = 1.22
+height = 2.2
 
 [node name="OakTree" type="Node3D"]
 script = ExtResource("1")
 Kind = 0
+ObstacleHalfExtents = Vector3(0.55, 1.5, 0.55)
+
+[node name="Trunk" type="MeshInstance3D" parent="."]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 1.55, 0)
+material_override = ExtResource("2_wood")
+mesh = SubResource("Mesh_trunk")
+
+[node name="Canopy1" type="MeshInstance3D" parent="."]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 3.7, 0)
+material_override = ExtResource("3_leaf")
+mesh = SubResource("Mesh_canopy1")
+
+[node name="Canopy2" type="MeshInstance3D" parent="."]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 1.05, 3.2, 0.75)
+material_override = ExtResource("3_leaf")
+mesh = SubResource("Mesh_canopy2")
+
+[node name="Canopy3" type="MeshInstance3D" parent="."]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -0.95, 3.1, -0.65)
+material_override = ExtResource("3_leaf")
+mesh = SubResource("Mesh_canopy3")

@@ -1,7 +1,56 @@
-[gd_scene load_steps=2 format=3]
+[gd_scene load_steps=9 format=3]
 
 [ext_resource type="Script" path="res://scripts/world/MapProp.cs" id="1"]
+[ext_resource type="Material" path="res://render/materials/ascii_wood_dark.tres" id="2_wood"]
+[ext_resource type="Material" path="res://render/materials/ascii_stone.tres" id="3_metal"]
+[ext_resource type="Material" path="res://render/materials/ascii_fire.tres" id="4_lamp"]
+
+[sub_resource type="CylinderMesh" id="Mesh_post"]
+top_radius = 0.1
+bottom_radius = 0.13
+height = 2.35
+
+[sub_resource type="BoxMesh" id="Mesh_arm"]
+size = Vector3(0.68, 0.12, 0.12)
+
+[sub_resource type="CylinderMesh" id="Mesh_cap"]
+top_radius = 0.04
+bottom_radius = 0.24
+height = 0.16
+
+[sub_resource type="CylinderMesh" id="Mesh_lantern"]
+top_radius = 0.16
+bottom_radius = 0.14
+height = 0.36
 
 [node name="LanternPost" type="Node3D"]
 script = ExtResource("1")
 Kind = 4
+ObstacleHalfExtents = Vector3(0.28, 1.2, 0.28)
+
+[node name="Post" type="MeshInstance3D" parent="."]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 1.17, 0)
+material_override = ExtResource("2_wood")
+mesh = SubResource("Mesh_post")
+
+[node name="Arm" type="MeshInstance3D" parent="."]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0.26, 2.22, 0)
+material_override = ExtResource("2_wood")
+mesh = SubResource("Mesh_arm")
+
+[node name="LanternCap" type="MeshInstance3D" parent="."]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0.5, 2.12, 0)
+material_override = ExtResource("3_metal")
+mesh = SubResource("Mesh_cap")
+
+[node name="Lantern" type="MeshInstance3D" parent="."]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0.5, 1.9, 0)
+material_override = ExtResource("4_lamp")
+cast_shadow = 0
+mesh = SubResource("Mesh_lantern")
+
+[node name="LampLight" type="OmniLight3D" parent="."]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0.5, 1.95, 0)
+light_color = Color(1, 0.77, 0.44, 1)
+light_energy = 2.3
+omni_range = 7.5

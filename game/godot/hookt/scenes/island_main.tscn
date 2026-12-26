@@ -1,0 +1,331 @@
+[gd_scene load_steps=22 format=3]
+
+[ext_resource type="Script" path="res://scripts/world/IslandController.cs" id="1_ctrl"]
+[ext_resource type="Script" path="res://scripts/world/WorldLighting.cs" id="2_light"]
+[ext_resource type="Script" path="res://scripts/world/GlyphSurface.cs" id="3_surf"]
+[ext_resource type="Shader" path="res://render/shaders/water.gdshader" id="4_water"]
+[ext_resource type="Texture2D" path="res://render/glyph_atlas.png" id="5_atlas"]
+[ext_resource type="Material" path="res://render/materials/ascii_sand.tres" id="6_sand"]
+[ext_resource type="Material" path="res://render/materials/ascii_grass.tres" id="7_grass"]
+[ext_resource type="Material" path="res://render/materials/ascii_stone.tres" id="8_stone"]
+[ext_resource type="Material" path="res://render/materials/ascii_wood.tres" id="9_wood"]
+[ext_resource type="Material" path="res://render/materials/ascii_wood_dark.tres" id="10_wood_dark"]
+[ext_resource type="PackedScene" path="res://scenes/props/campfire.tscn" id="11_fire"]
+[ext_resource type="PackedScene" path="res://scenes/props/lantern_post.tscn" id="12_lamp"]
+[ext_resource type="PackedScene" path="res://scenes/props/merchant_stall.tscn" id="13_stall"]
+[ext_resource type="PackedScene" path="res://scenes/props/tree_oak.tscn" id="14_oak"]
+[ext_resource type="PackedScene" path="res://scenes/props/tree_pine.tscn" id="15_pine"]
+[ext_resource type="PackedScene" path="res://scenes/props/boulder_cluster.tscn" id="16_rock"]
+[ext_resource type="PackedScene" path="res://scenes/props/fishing_zone.tscn" id="17_zone"]
+
+[sub_resource type="ShaderMaterial" id="ShaderMaterial_water"]
+shader = ExtResource("4_water")
+shader_parameter/atlas = ExtResource("5_atlas")
+
+[sub_resource type="PlaneMesh" id="PlaneMesh_water"]
+size = Vector2(220, 220)
+
+[sub_resource type="BoxMesh" id="Mesh_main_pier"]
+size = Vector3(3.8, 0.24, 14.5)
+
+[sub_resource type="BoxMesh" id="Mesh_west_jetty"]
+size = Vector3(8.0, 0.22, 2.4)
+
+[sub_resource type="BoxMesh" id="Mesh_east_bridge"]
+size = Vector3(13.0, 0.24, 2.8)
+
+[sub_resource type="BoxMesh" id="Mesh_piling"]
+size = Vector3(0.32, 1.5, 0.32)
+
+[node name="IslandMain" type="Node3D"]
+script = ExtResource("1_ctrl")
+
+[node name="WorldLighting" type="Node3D" parent="."]
+script = ExtResource("2_light")
+
+[node name="Water" type="MeshInstance3D" parent="."]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, -0.5, 0)
+material_override = SubResource("ShaderMaterial_water")
+cast_shadow = 0
+mesh = SubResource("PlaneMesh_water")
+
+[node name="SpawnPoint" type="Marker3D" parent="."]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 4.0, 0.35, 13.5)
+
+[node name="ScenicCamera" type="Marker3D" parent="."]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 1.5, 0.0, 4.5)
+
+[node name="Terrain" type="Node3D" parent="."]
+
+[node name="SandTerrain" type="Node3D" parent="Terrain"]
+script = ExtResource("3_surf")
+Material = 4
+Walkable = true
+
+[node name="SandCSG" type="CSGCombiner3D" parent="Terrain/SandTerrain"]
+material_override = ExtResource("6_sand")
+use_collision = true
+
+[node name="SouthBeach" type="CSGCylinder3D" parent="Terrain/SandTerrain/SandCSG"]
+transform = Transform3D(1.12, 0, 0, 0, 1, 0, 0, 0, 0.94, -0.5, -0.52, 1.8)
+radius = 13.5
+height = 1.15
+sides = 28
+material = ExtResource("6_sand")
+
+[node name="WestCoveSpit" type="CSGCylinder3D" parent="Terrain/SandTerrain/SandCSG"]
+transform = Transform3D(1.15, 0, 0, 0, 1, 0, 0, 0, 0.62, -13.8, -0.45, 11.4)
+radius = 5.4
+height = 1.05
+sides = 20
+material = ExtResource("6_sand")
+
+[node name="EastIsletBeach" type="CSGCylinder3D" parent="Terrain/SandTerrain/SandCSG"]
+transform = Transform3D(0.95, 0, 0, 0, 1, 0, 0, 0, 1.12, 22.4, -0.5, 6.8)
+radius = 5.6
+height = 1.15
+sides = 22
+material = ExtResource("6_sand")
+
+[node name="CoveCarve" type="CSGCylinder3D" parent="Terrain/SandTerrain/SandCSG"]
+transform = Transform3D(1.25, 0, 0, 0, 1, 0, 0, 0, 0.9, -15.6, -0.3, 6.4)
+operation = 2
+radius = 4.6
+height = 2.5
+sides = 20
+
+[node name="GrassTerrain" type="Node3D" parent="Terrain"]
+script = ExtResource("3_surf")
+Material = 6
+Walkable = true
+SpawnGrass = true
+
+[node name="GrassCSG" type="CSGCombiner3D" parent="Terrain/GrassTerrain"]
+material_override = ExtResource("7_grass")
+use_collision = true
+
+[node name="CentralMeadow" type="CSGCylinder3D" parent="Terrain/GrassTerrain/GrassCSG"]
+transform = Transform3D(1.08, 0, 0, 0, 1, 0, 0, 0, 0.92, -0.8, -0.32, 0.8)
+radius = 11.2
+height = 1.1
+sides = 28
+material = ExtResource("7_grass")
+
+[node name="WestCoveNorth" type="CSGCylinder3D" parent="Terrain/GrassTerrain/GrassCSG"]
+transform = Transform3D(1.15, 0, 0, 0, 1, 0, 0, 0, 0.85, -14.2, -0.34, -1.2)
+radius = 6.2
+height = 1.1
+sides = 22
+material = ExtResource("7_grass")
+
+[node name="NwGroveHill" type="CSGCylinder3D" parent="Terrain/GrassTerrain/GrassCSG"]
+transform = Transform3D(1.06, 0, 0, 0, 1, 0, 0, 0, 0.95, -9.2, -0.05, -10.5)
+radius = 7.4
+height = 1.55
+sides = 24
+material = ExtResource("7_grass")
+
+[node name="EastIsletMeadow" type="CSGCylinder3D" parent="Terrain/GrassTerrain/GrassCSG"]
+transform = Transform3D(0.95, 0, 0, 0, 1, 0, 0, 0, 1.1, 22.4, -0.32, 6.8)
+radius = 4.2
+height = 1.1
+sides = 20
+material = ExtResource("7_grass")
+
+[node name="CoveCarve" type="CSGCylinder3D" parent="Terrain/GrassTerrain/GrassCSG"]
+transform = Transform3D(1.25, 0, 0, 0, 1, 0, 0, 0, 0.9, -15.6, -0.1, 6.4)
+operation = 2
+radius = 4.8
+height = 2.5
+sides = 20
+
+[node name="StoneTerrain" type="Node3D" parent="Terrain"]
+script = ExtResource("3_surf")
+Material = 1
+Walkable = true
+
+[node name="StoneCSG" type="CSGCombiner3D" parent="Terrain/StoneTerrain"]
+material_override = ExtResource("8_stone")
+use_collision = true
+
+[node name="NeCliffBase" type="CSGCylinder3D" parent="Terrain/StoneTerrain/StoneCSG"]
+transform = Transform3D(1.05, 0, 0, 0, 1, 0, 0, 0, 1, 13.0, -0.05, -9.2)
+radius = 6.6
+height = 1.6
+sides = 16
+material = ExtResource("8_stone")
+
+[node name="NeCliffOverlook" type="CSGCylinder3D" parent="Terrain/StoneTerrain/StoneCSG"]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 14.2, 0.65, -10.6)
+radius = 4.4
+height = 1.2
+sides = 14
+material = ExtResource("8_stone")
+
+[node name="Docks" type="Node3D" parent="."]
+
+[node name="MainPier" type="Node3D" parent="Docks"]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 4.0, 0.23, 14.0)
+script = ExtResource("3_surf")
+Material = 5
+Walkable = true
+
+[node name="Mesh" type="MeshInstance3D" parent="Docks/MainPier"]
+material_override = ExtResource("9_wood")
+mesh = SubResource("Mesh_main_pier")
+
+[node name="PierPost0" type="MeshInstance3D" parent="Docks/MainPier"]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -1.7, -0.38, -2.5)
+material_override = ExtResource("10_wood_dark")
+mesh = SubResource("Mesh_piling")
+
+[node name="PierPost1" type="MeshInstance3D" parent="Docks/MainPier"]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 1.7, -0.38, -2.5)
+material_override = ExtResource("10_wood_dark")
+mesh = SubResource("Mesh_piling")
+
+[node name="PierPost2" type="MeshInstance3D" parent="Docks/MainPier"]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -1.7, -0.38, 2.0)
+material_override = ExtResource("10_wood_dark")
+mesh = SubResource("Mesh_piling")
+
+[node name="PierPost3" type="MeshInstance3D" parent="Docks/MainPier"]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 1.7, -0.38, 2.0)
+material_override = ExtResource("10_wood_dark")
+mesh = SubResource("Mesh_piling")
+
+[node name="PierPost4" type="MeshInstance3D" parent="Docks/MainPier"]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -1.7, -0.38, 6.5)
+material_override = ExtResource("10_wood_dark")
+mesh = SubResource("Mesh_piling")
+
+[node name="PierPost5" type="MeshInstance3D" parent="Docks/MainPier"]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 1.7, -0.38, 6.5)
+material_override = ExtResource("10_wood_dark")
+mesh = SubResource("Mesh_piling")
+
+[node name="WestJetty" type="Node3D" parent="Docks"]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -12.0, 0.24, 5.5)
+script = ExtResource("3_surf")
+Material = 5
+Walkable = true
+
+[node name="Mesh" type="MeshInstance3D" parent="Docks/WestJetty"]
+material_override = ExtResource("9_wood")
+mesh = SubResource("Mesh_west_jetty")
+
+[node name="JettyPost1" type="MeshInstance3D" parent="Docks/WestJetty"]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -3.5, -0.38, -1.0)
+material_override = ExtResource("10_wood_dark")
+mesh = SubResource("Mesh_piling")
+
+[node name="JettyPost2" type="MeshInstance3D" parent="Docks/WestJetty"]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -3.5, -0.38, 1.0)
+material_override = ExtResource("10_wood_dark")
+mesh = SubResource("Mesh_piling")
+
+[node name="EastBridge" type="Node3D" parent="Docks"]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 14.0, 0.23, 6.8)
+script = ExtResource("3_surf")
+Material = 5
+Walkable = true
+
+[node name="Mesh" type="MeshInstance3D" parent="Docks/EastBridge"]
+material_override = ExtResource("9_wood")
+mesh = SubResource("Mesh_east_bridge")
+
+[node name="BridgePost0" type="MeshInstance3D" parent="Docks/EastBridge"]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -1.8, -0.38, -1.2)
+material_override = ExtResource("10_wood_dark")
+mesh = SubResource("Mesh_piling")
+
+[node name="BridgePost1" type="MeshInstance3D" parent="Docks/EastBridge"]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -1.8, -0.38, 1.2)
+material_override = ExtResource("10_wood_dark")
+mesh = SubResource("Mesh_piling")
+
+[node name="BridgePost2" type="MeshInstance3D" parent="Docks/EastBridge"]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 2.6, -0.38, -1.2)
+material_override = ExtResource("10_wood_dark")
+mesh = SubResource("Mesh_piling")
+
+[node name="BridgePost3" type="MeshInstance3D" parent="Docks/EastBridge"]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 2.6, -0.38, 1.2)
+material_override = ExtResource("10_wood_dark")
+mesh = SubResource("Mesh_piling")
+
+[node name="Props" type="Node3D" parent="."]
+
+[node name="MainCampfire" parent="Props" instance=ExtResource("11_fire")]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -3.5, 0.23, 4.5)
+
+[node name="IsletCampfire" parent="Props" instance=ExtResource("11_fire")]
+transform = Transform3D(0.85, 0, 0, 0, 0.85, 0, 0, 0, 0.85, 22.8, 0.23, 8.2)
+
+[node name="MerchantStall" parent="Props" instance=ExtResource("13_stall")]
+transform = Transform3D(0.965926, 0, -0.258819, 0, 1, 0, 0.258819, 0, 0.965926, 5.2, 0.23, 2.6)
+
+[node name="PierLantern" parent="Props" instance=ExtResource("12_lamp")]
+transform = Transform3D(-1, 0, 0, 0, 1, 0, 0, 0, -1, 5.5, 0.35, 20.6)
+
+[node name="CoveLantern" parent="Props" instance=ExtResource("12_lamp")]
+transform = Transform3D(-1, 0, 0, 0, 1, 0, 0, 0, -1, -15.3, 0.35, 4.6)
+
+[node name="BridgeLantern" parent="Props" instance=ExtResource("12_lamp")]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 9.6, 0.35, 8.0)
+
+[node name="CliffLantern" parent="Props" instance=ExtResource("12_lamp")]
+transform = Transform3D(0, 0, -1, 0, 1, 0, 1, 0, 0, 15.6, 1.25, -11.4)
+
+[node name="OakMeadowW" parent="Props" instance=ExtResource("14_oak")]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -7.4, 0.23, -2.2)
+
+[node name="OakMeadowE" parent="Props" instance=ExtResource("14_oak")]
+transform = Transform3D(0.92, 0, 0, 0, 0.92, 0, 0, 0, 0.92, 5.6, 0.23, -3.2)
+
+[node name="PineGrove1" parent="Props" instance=ExtResource("15_pine")]
+transform = Transform3D(1.15, 0, 0, 0, 1.15, 0, 0, 0, 1.15, -12.2, 0.72, -12.6)
+
+[node name="PineGrove2" parent="Props" instance=ExtResource("15_pine")]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -8.4, 0.72, -13.2)
+
+[node name="PineGrove3" parent="Props" instance=ExtResource("15_pine")]
+transform = Transform3D(1.08, 0, 0, 0, 1.08, 0, 0, 0, 1.08, -5.2, 0.72, -11.0)
+
+[node name="OakGrove" parent="Props" instance=ExtResource("14_oak")]
+transform = Transform3D(0.9, 0, 0, 0, 0.9, 0, 0, 0, 0.9, -12.0, 0.72, -8.2)
+
+[node name="PineCove" parent="Props" instance=ExtResource("15_pine")]
+transform = Transform3D(0.95, 0, 0, 0, 0.95, 0, 0, 0, 0.95, -16.8, 0.21, -2.0)
+
+[node name="PineIslet" parent="Props" instance=ExtResource("15_pine")]
+transform = Transform3D(1.05, 0, 0, 0, 1.05, 0, 0, 0, 1.05, 21.6, 0.23, 4.8)
+
+[node name="BouldersCliffN" parent="Props" instance=ExtResource("16_rock")]
+transform = Transform3D(0.906308, 0, 0.422618, 0, 1, 0, -0.422618, 0, 0.906308, 12.2, 1.25, -12.6)
+
+[node name="BouldersCliffE" parent="Props" instance=ExtResource("16_rock")]
+transform = Transform3D(0.68944, 0, -0.578509, 0, 0.9, 0, 0.578509, 0, 0.68944, 15.8, 0.75, -7.2)
+
+[node name="BouldersCoveSpit" parent="Props" instance=ExtResource("16_rock")]
+transform = Transform3D(0.821037, 0, 0.219996, 0, 0.85, 0, -0.219996, 0, 0.821037, -15.6, 0.08, 11.8)
+
+[node name="BouldersNorth" parent="Props" instance=ExtResource("16_rock")]
+transform = Transform3D(0.425, 0, 0.736122, 0, 0.85, 0, -0.736122, 0, 0.425, -0.5, 0.23, -6.8)
+
+[node name="Zones" type="Node3D" parent="."]
+
+[node name="ZoneCove" parent="Zones" instance=ExtResource("17_zone")]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -17.0, 0, 7.5)
+ZoneName = "COVE"
+HalfExtents = Vector3(5, 2, 3.8)
+
+[node name="ZoneCliffDeep" parent="Zones" instance=ExtResource("17_zone")]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 23.5, 0, -13.5)
+ZoneName = "DEEP"
+HalfExtents = Vector3(9, 2, 9)
+
+[node name="ZoneIsletDeep" parent="Zones" instance=ExtResource("17_zone")]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 31.5, 0, 7.0)
+ZoneName = "DEEP"
+HalfExtents = Vector3(7.5, 2, 9)

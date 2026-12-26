@@ -1,7 +1,43 @@
-[gd_scene load_steps=2 format=3]
+[gd_scene load_steps=6 format=3]
 
 [ext_resource type="Script" path="res://scripts/world/MapProp.cs" id="1"]
+[ext_resource type="Material" path="res://render/materials/ascii_stone.tres" id="2_stone"]
+
+[sub_resource type="SphereMesh" id="Mesh_rock1"]
+radius = 0.92
+height = 1.35
+radial_segments = 10
+rings = 6
+
+[sub_resource type="SphereMesh" id="Mesh_rock2"]
+radius = 0.62
+height = 0.92
+radial_segments = 9
+rings = 5
+
+[sub_resource type="SphereMesh" id="Mesh_rock3"]
+radius = 0.44
+height = 0.62
+radial_segments = 8
+rings = 5
 
 [node name="BoulderCluster" type="Node3D"]
 script = ExtResource("1")
 Kind = 2
+CylinderObstacle = false
+ObstacleHalfExtents = Vector3(1.35, 0.8, 1.15)
+
+[node name="RockMain" type="MeshInstance3D" parent="."]
+transform = Transform3D(1.1, 0, 0, 0, 0.85, 0, 0, 0, 0.92, 0, 0.58, 0)
+material_override = ExtResource("2_stone")
+mesh = SubResource("Mesh_rock1")
+
+[node name="RockSide" type="MeshInstance3D" parent="."]
+transform = Transform3D(1.05, 0, 0, 0, 0.8, 0, 0, 0, 0.95, 1.05, 0.36, 0.62)
+material_override = ExtResource("2_stone")
+mesh = SubResource("Mesh_rock2")
+
+[node name="RockSmall" type="MeshInstance3D" parent="."]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -0.82, 0.24, 0.72)
+material_override = ExtResource("2_stone")
+mesh = SubResource("Mesh_rock3")

@@ -1,7 +1,81 @@
-[gd_scene load_steps=2 format=3]
+[gd_scene load_steps=8 format=3]
 
 [ext_resource type="Script" path="res://scripts/world/MapProp.cs" id="1"]
+[ext_resource type="Material" path="res://render/materials/ascii_stone.tres" id="2_stone"]
+[ext_resource type="Material" path="res://render/materials/ascii_wood_dark.tres" id="3_wood"]
+[ext_resource type="Material" path="res://render/materials/ascii_fire.tres" id="4_fire"]
+
+[sub_resource type="SphereMesh" id="Mesh_stone"]
+radius = 0.2
+height = 0.28
+radial_segments = 7
+rings = 4
+
+[sub_resource type="CylinderMesh" id="Mesh_log"]
+top_radius = 0.11
+bottom_radius = 0.12
+height = 1.05
+
+[sub_resource type="SphereMesh" id="Mesh_embers"]
+radius = 0.38
+height = 0.5
+radial_segments = 8
+rings = 5
 
 [node name="Campfire" type="Node3D"]
 script = ExtResource("1")
 Kind = 3
+ObstacleHalfExtents = Vector3(0.85, 0.6, 0.85)
+IsFireSource = true
+
+[node name="Stone0" type="MeshInstance3D" parent="."]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0.68, 0.12, 0)
+material_override = ExtResource("2_stone")
+mesh = SubResource("Mesh_stone")
+
+[node name="Stone1" type="MeshInstance3D" parent="."]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0.34, 0.12, 0.59)
+material_override = ExtResource("2_stone")
+mesh = SubResource("Mesh_stone")
+
+[node name="Stone2" type="MeshInstance3D" parent="."]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -0.34, 0.12, 0.59)
+material_override = ExtResource("2_stone")
+mesh = SubResource("Mesh_stone")
+
+[node name="Stone3" type="MeshInstance3D" parent="."]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -0.68, 0.12, 0)
+material_override = ExtResource("2_stone")
+mesh = SubResource("Mesh_stone")
+
+[node name="Stone4" type="MeshInstance3D" parent="."]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -0.34, 0.12, -0.59)
+material_override = ExtResource("2_stone")
+mesh = SubResource("Mesh_stone")
+
+[node name="Stone5" type="MeshInstance3D" parent="."]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0.34, 0.12, -0.59)
+material_override = ExtResource("2_stone")
+mesh = SubResource("Mesh_stone")
+
+[node name="LogA" type="MeshInstance3D" parent="."]
+transform = Transform3D(0.866025, 0.5, 0, 0, 0, -1, -0.5, 0.866025, 0, 0, 0.16, 0)
+material_override = ExtResource("3_wood")
+mesh = SubResource("Mesh_log")
+
+[node name="LogB" type="MeshInstance3D" parent="."]
+transform = Transform3D(0.819152, -0.573576, 0, 0, 0, -1, 0.573576, 0.819152, 0, 0, 0.18, 0)
+material_override = ExtResource("3_wood")
+mesh = SubResource("Mesh_log")
+
+[node name="Embers" type="MeshInstance3D" parent="."]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0.28, 0)
+material_override = ExtResource("4_fire")
+cast_shadow = 0
+mesh = SubResource("Mesh_embers")
+
+[node name="FireLight" type="OmniLight3D" parent="."]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 1.0, 0)
+light_color = Color(1, 0.61, 0.29, 1)
+light_energy = 3.8
+omni_range = 10.5
