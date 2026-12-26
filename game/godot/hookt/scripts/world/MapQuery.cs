@@ -179,6 +179,52 @@ public partial class MapQuery : Node3D
         }
     }
 
+    /// <summary>
+    /// Enables native Godot CSG trimesh collision on a CsgShape3D / CsgCombiner3D root so
+    /// editor-sculpted CSG terrain (unions, subtractions, polygons, cylinders, spheres) is
+    /// automatically walkable and supports grass raycasting.
+    /// </summary>
+    public void RegisterCsg(CsgShape3D csg, bool walkable, bool obstacle, bool spawnGrass)
+    {
+        uint mask = 0;
+        if (walkable) { mask |= WalkablePhysicsLayer; _hasTrimeshWalkables = true; }
+        if (obstacle) { mask |= ObstaclePhysicsLayer; _hasTrimeshObstacles = true; }
+        if (spawnGrass) { mask |= GrassPhysicsLayer; }
+        if (mask == 0) return;
+
+        csg.UseCollision = true;
+        csg.CollisionLayer = mask;
+        csg.CollisionMask = 0;
+
+        if (spawnGrass)
+            AddCsgGrassBounds(csg);
+    }
+
+    private void AddCsgGrassBounds(Node root)
+    {
+        foreach (Node child in root.GetChildren())
+        {
+            if (child is CsgShape3D shape && shape.Operation == CsgShape3D.OperationEnum.Union)
+            {
+                Aabb local = shape switch
+                {
+                    CsgCylinder3D cyl => new Aabb(
+                        new Vector3(-cyl.Radius, -cyl.Height * 0.5f, -cyl.Radius),
+                        new Vector3(cyl.Radius * 2f, cyl.Height, cyl.Radius * 2f)),
+                    CsgBox3D box => new Aabb(-box.Size * 0.5f, box.Size),
+                    CsgSphere3D sph => new Aabb(
+                        new Vector3(-sph.Radius, -sph.Radius, -sph.Radius),
+                        new Vector3(sph.Radius * 2f, sph.Radius * 2f, sph.Radius * 2f)),
+                    CsgMesh3D { Mesh: not null } cm => cm.Mesh.GetAabb(),
+                    _ => shape.GetAabb(),
+                };
+                if (local.Size != Vector3.Zero)
+                    _grassMeshBounds.Add(shape.GlobalTransform * local);
+            }
+            AddCsgGrassBounds(child);
+        }
+    }
+
     public void RegisterObstacle(Node3D node, Vector3 halfExtents, bool isCylinder = false)
         => _obstacles.Add(new ObstacleVolume(node, halfExtents, isCylinder));
 

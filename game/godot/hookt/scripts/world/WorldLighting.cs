@@ -24,7 +24,7 @@ public partial class WorldLighting : Node3D
 
     private Godot.Environment _env = null!;
     private DirectionalLight3D _skyLight = null!;
-    private readonly System.Collections.Generic.List<(OmniLight3D Light, StandardMaterial3D? Mat, float BaseEnergy, float BaseRange, float Phase)> _fireLights = new();
+    private readonly System.Collections.Generic.List<(OmniLight3D Light, Material? Mat, float BaseEnergy, float BaseRange, float Phase)> _fireLights = new();
     private float _elapsed;
 
     public override void _Ready()
@@ -53,7 +53,7 @@ public partial class WorldLighting : Node3D
         ApplyTimeOfDay();
     }
 
-    public void RegisterPointLight(Vector3 worldPos, StandardMaterial3D? mat = null, float baseEnergy = 3.6f, float baseRange = 9.5f, string hexColor = "ff9b4a")
+    public void RegisterPointLight(Vector3 worldPos, Material? mat = null, float baseEnergy = 3.6f, float baseRange = 9.5f, string hexColor = "ff9b4a")
     {
         var light = new OmniLight3D
         {
@@ -65,6 +65,11 @@ public partial class WorldLighting : Node3D
         };
         AddChild(light);
         _fireLights.Add((light, mat, baseEnergy, baseRange, _fireLights.Count * 1.7f));
+    }
+
+    public void RegisterExistingPointLight(OmniLight3D light, Material? mat = null)
+    {
+        _fireLights.Add((light, mat, light.LightEnergy, light.OmniRange, _fireLights.Count * 1.7f));
     }
 
     public void BindFireMaterial(StandardMaterial3D mat)
@@ -117,8 +122,10 @@ public partial class WorldLighting : Node3D
             float localFl = 0.88f + 0.08f * Mathf.Sin(_elapsed * 15f + phase) + 0.05f * Mathf.Sin(_elapsed * 29f + phase * 1.3f);
             light.LightEnergy = baseE * localFl * nightScale;
             light.OmniRange = baseR + 0.8f * localFl;
-            if (mat != null)
-                mat.EmissionEnergyMultiplier = 1.4f + 0.9f * localFl;
+            if (mat is StandardMaterial3D std)
+                std.EmissionEnergyMultiplier = 1.4f + 0.9f * localFl;
+            else if (mat is ShaderMaterial sm)
+                sm.SetShaderParameter("emission_strength", 1.15f + 0.75f * localFl);
         }
     }
 

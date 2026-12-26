@@ -67,6 +67,7 @@ public partial class FreeGlyphFx : Node3D
     private float _weatherTimer = 45f;
     private bool _weatherLocked;
     private bool _grassBuilt;
+    private int _physicsFrames;
 
     public override void _Ready()
     {
@@ -83,6 +84,8 @@ public partial class FreeGlyphFx : Node3D
     {
         if (!_grassBuilt)
         {
+            _physicsFrames++;
+            if (_physicsFrames < 2) return;
             _grassBuilt = true;
             BuildGrass();
         }
