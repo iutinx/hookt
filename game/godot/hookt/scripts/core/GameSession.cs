@@ -1,5 +1,6 @@
 #nullable enable
 using System;
+using System.Collections.Generic;
 using Godot;
 using Hookt.Core.Content;
 using Hookt.Core.Economy;
@@ -48,12 +49,40 @@ public partial class GameSession : Node
         CurrentRegion = Db.Regions["region_starter"];
         Settings = GameSettings.Load();
         Profile = LoadOrCreateProfile();
+        ParseCliEvent();
+    }
+
+    private void ParseCliEvent()
+    {
+        foreach (string arg in OS.GetCmdlineUserArgs())
+        {
+            if (!arg.StartsWith("--event=", StringComparison.OrdinalIgnoreCase)) continue;
+            string v = arg["--event=".Length..].ToLowerInvariant();
+            string? id = v switch
+            {
+                "aurora" => "evt_aurora",
+                "misty" or "mist" => "evt_misty_tide",
+                "golden" or "gold" => "evt_golden_tide",
+                "storm" => "evt_storm_surge",
+                _ => null,
+            };
+            if (id != null) TriggerEvent(id, lockCli: true);
+        }
     }
 
     public void ApplyAndSaveSettings()
     {
         Settings.ApplyToTree(GetTree());
         Settings.Save();
+    }
+
+    public void SetRegion(string regionId)
+    {
+        if (Db.Regions.TryGetValue(regionId, out var reg))
+        {
+            CurrentRegion = reg;
+            ProfileChanged?.Invoke();
+        }
     }
 
     public void SaveSettingsOnly() => Settings.Save();
@@ -65,7 +94,62 @@ public partial class GameSession : Node
     }
 
     public RodDef CurrentRod => Db.Rods[Profile.EquippedRodId];
+    public EnchantDef? CurrentEnchant => Profile.GetRodEnchant(Profile.EquippedRodId);
     public BaitDef? CurrentBait => Profile.EquippedBaitId is not null && Db.Baits.TryGetValue(Profile.EquippedBaitId, out var b) ? b : null;
+    public BobberDef CurrentBobber => GearCatalog.FindBobber(Profile.EquippedBobberId);
+    public LanternDef CurrentLantern => GearCatalog.FindLantern(Profile.EquippedLanternId);
+
+    public WorldEventDef? ActiveEvent { get; private set; }
+    public float EventTimeRemaining { get; private set; }
+    private float _nextEventCooldown = 75f;
+    private bool _eventLockedByCli;
+
+    public override void _Process(double delta)
+    {
+        float dt = Mathf.Min(0.1f, (float)delta);
+        if (ActiveEvent != null)
+        {
+            if (!_eventLockedByCli)
+            {
+                EventTimeRemaining -= dt;
+                if (EventTimeRemaining <= 0f)
+                {
+                    ActiveEvent = null;
+                    EventTimeRemaining = 0f;
+                    _nextEventCooldown = 90f + Rng.NextInt(0, 55);
+                }
+            }
+        }
+        else if (!_eventLockedByCli)
+        {
+            _nextEventCooldown -= dt;
+            if (_nextEventCooldown <= 0f)
+            {
+                var picked = WorldEventCatalog.All[Rng.NextInt(0, WorldEventCatalog.All.Count)];
+                TriggerEvent(picked.Id);
+            }
+        }
+    }
+
+    public void TriggerEvent(string? eventId, bool lockCli = false)
+    {
+        var def = WorldEventCatalog.Find(eventId);
+        ActiveEvent = def;
+        EventTimeRemaining = def?.DurationSeconds ?? 0f;
+        _eventLockedByCli = lockCli && def != null;
+        if (def != null)
+            AudioManager.Instance?.PlaySfx("level_up", volumeDb: -4f, pitchScale: 0.88f);
+    }
+
+    private IEnumerable<Modifier> ExtraModifiers()
+    {
+        if (CurrentEnchant != null)
+            foreach (var m in CurrentEnchant.Modifiers) yield return m;
+        foreach (var m in CurrentBobber.Modifiers) yield return m;
+        foreach (var m in CurrentLantern.Modifiers) yield return m;
+        if (ActiveEvent != null)
+            foreach (var m in ActiveEvent.Modifiers) yield return m;
+    }
 
     public StatContext CurrentContext(string? zone = null)
     {
@@ -90,24 +174,66 @@ public partial class GameSession : Node
     }
 
     public double ComputeStat(Stat stat, string? zone = null) =>
-        CatchRoller.ComputeRodStat(stat, CurrentRod, CurrentBait, null, CurrentContext(zone));
+        CatchRoller.ComputeRodStat(stat, CurrentRod, CurrentBait, ExtraModifiers(), CurrentContext(zone));
 
     public CatchResult RollCatch(double castDistance)
     {
         var ctx = CurrentContext();
-        return CatchRoller.Roll(Db, CurrentRegion, castDistance, CurrentRod, CurrentBait, null, ctx, Rng);
+        double mutChance = 0.08 + (ActiveEvent?.BonusMutationChance ?? 0.0);
+        return CatchRoller.Roll(Db, CurrentRegion, castDistance, CurrentRod, CurrentBait, ExtraModifiers(), ctx, Rng, baseMutationChance: mutChance);
     }
 
-    public (CaughtFish Item, bool IsNewSpecies, bool IsNewRecord) RecordCatch(CatchResult result)
+    public (CaughtFish Item, bool IsNewSpecies, bool IsNewRecord, int XpGained, int LevelsGained) RecordCatch(CatchResult result, string? zoneName = null)
     {
         bool hadSpecies = Profile.Bestiary.TryGetValue(result.Fish.Id, out var prev);
         bool isNewRecord = !hadSpecies || result.WeightKg > prev!.RecordWeightKg;
-        var item = Profile.AddCatch(result);
+        var item = Profile.AddCatch(result, zoneName);
+        int xpAmount = PlayerProfile.CalculateCatchXp(result);
+        var (xpGained, levelsGained) = Profile.AddXp(xpAmount);
         Profile.ConsumeEquippedBait();
         Save();
         CatchRecorded?.Invoke(result, !hadSpecies, isNewRecord);
         ProfileChanged?.Invoke();
-        return (item, !hadSpecies, isNewRecord);
+        return (item, !hadSpecies, isNewRecord, xpGained, levelsGained);
+    }
+
+    public EnchantDef? EnchantEquippedRod()
+    {
+        var ench = Profile.EnchantRod(Profile.EquippedRodId, Rng);
+        if (ench != null)
+        {
+            AudioManager.Instance?.PlaySfx("level_up", volumeDb: -2f, pitchScale: 1.1f);
+            NotifyAndSave();
+        }
+        return ench;
+    }
+
+    public CaughtFish? AppraiseFish(Guid instanceId)
+    {
+        var updated = Profile.AppraiseFish(instanceId, Db, CurrentContext(), Rng);
+        if (updated != null)
+        {
+            AudioManager.Instance?.PlaySfx("coin", volumeDb: -2f, pitchScale: 1.15f);
+            NotifyAndSave();
+        }
+        return updated;
+    }
+
+    public (bool Claimed, int Coins, int Xp, int LevelsGained) ClaimQuest(string questId)
+    {
+        var res = Profile.ClaimQuest(questId);
+        if (res.Claimed)
+        {
+            AudioManager.Instance?.PlaySfx(res.LevelsGained > 0 ? "level_up" : "coin", volumeDb: -1f);
+            NotifyAndSave();
+        }
+        return res;
+    }
+
+    public void SetTrackedQuest(string? questId)
+    {
+        Profile.TrackedQuestId = questId;
+        NotifyAndSave();
     }
 
     public int SellFish(Guid instanceId)
@@ -169,6 +295,40 @@ public partial class GameSession : Node
     public bool EquipBait(string? baitId)
     {
         if (!Profile.EquipBait(baitId)) return false;
+        NotifyAndSave();
+        return true;
+    }
+
+    public bool BuyBobber(string bobberId)
+    {
+        var b = GearCatalog.FindBobber(bobberId);
+        if (!Profile.BuyBobber(b)) return false;
+        Profile.EquipBobber(b.Id);
+        AudioManager.Instance?.PlaySfx("coin", volumeDb: -2f, pitchScale: 1.08f);
+        NotifyAndSave();
+        return true;
+    }
+
+    public bool EquipBobber(string bobberId)
+    {
+        if (!Profile.EquipBobber(bobberId)) return false;
+        NotifyAndSave();
+        return true;
+    }
+
+    public bool BuyLantern(string lanternId)
+    {
+        var l = GearCatalog.FindLantern(lanternId);
+        if (!Profile.BuyLantern(l)) return false;
+        Profile.EquipLantern(l.Id);
+        AudioManager.Instance?.PlaySfx("coin", volumeDb: -2f, pitchScale: 1.08f);
+        NotifyAndSave();
+        return true;
+    }
+
+    public bool EquipLantern(string lanternId)
+    {
+        if (!Profile.EquipLantern(lanternId)) return false;
         NotifyAndSave();
         return true;
     }

@@ -586,6 +586,27 @@ public partial class FreeGlyphFx : Node3D
         }
     }
 
+    /// <summary>Spawns soft sand/earth ASCII dust puffs behind the player's footsteps.</summary>
+    public void SpawnFootstepDust(Vector3 worldPos)
+    {
+        for (int i = 0; i < 2; i++)
+        {
+            ref var b = ref _bursts[_burstCursor];
+            _burstCursor = (_burstCursor + 1) % BurstGlyphCount;
+            float a = (float)_rng.NextDouble() * Mathf.Tau;
+            float sp = 0.35f + (float)_rng.NextDouble() * 0.45f;
+            b.Active = true;
+            b.Pos = worldPos + new Vector3(Mathf.Cos(a) * 0.14f, 0.08f, Mathf.Sin(a) * 0.14f);
+            b.Vel = new Vector3(Mathf.Cos(a) * sp, 0.65f + (float)_rng.NextDouble() * 0.45f, Mathf.Sin(a) * sp);
+            b.Life = 1f;
+            b.Rate = 2.2f + (float)_rng.NextDouble() * 0.7f;
+            b.Scale = 0.44f + (float)_rng.NextDouble() * 0.16f;
+            b.Col = 1f; // '.'
+            b.Row = 4f; // sand row
+            b.Billboard = 1f;
+        }
+    }
+
     private void BuildBurstGlyphs()
     {
         var mat = MakeFxGlyphMaterial();
@@ -685,18 +706,36 @@ public partial class FreeGlyphFx : Node3D
             InstanceCount = FireflyCount,
         };
         _fireflies = new Firefly[FireflyCount];
+        var lampAnchors = new System.Collections.Generic.List<Vector3>();
+        CollectLampAnchors(GetParent(), lampAnchors);
+
         for (int i = 0; i < FireflyCount; i++)
         {
-            float x = -14f + (float)_rng.NextDouble() * 34f;
-            float z = -12f + (float)_rng.NextDouble() * 22f;
-            float y = MathF.Max(0.45f, OrganicTerrainBuilder.SampleHeight(x, z)) + 0.55f + (float)_rng.NextDouble() * 1.15f;
-            _fireflies[i] = new Firefly
+            bool isMoth = i < FireflyCount / 2 && lampAnchors.Count > 0;
+            if (isMoth)
             {
-                Anchor = new Vector3(x, y, z),
-                Phase = (float)_rng.NextDouble() * Mathf.Tau,
-                Speed = 0.55f + (float)_rng.NextDouble() * 0.65f,
-                Radius = 0.6f + (float)_rng.NextDouble() * 1.1f,
-            };
+                var anchor = lampAnchors[i % lampAnchors.Count];
+                _fireflies[i] = new Firefly
+                {
+                    Anchor = anchor + new Vector3(0f, 0.15f, 0f),
+                    Phase = (float)_rng.NextDouble() * Mathf.Tau,
+                    Speed = 2.1f + (float)_rng.NextDouble() * 1.4f,
+                    Radius = 0.45f + (float)_rng.NextDouble() * 0.55f,
+                };
+            }
+            else
+            {
+                float x = -14f + (float)_rng.NextDouble() * 34f;
+                float z = -12f + (float)_rng.NextDouble() * 22f;
+                float y = MathF.Max(0.45f, OrganicTerrainBuilder.SampleHeight(x, z)) + 0.55f + (float)_rng.NextDouble() * 1.15f;
+                _fireflies[i] = new Firefly
+                {
+                    Anchor = new Vector3(x, y, z),
+                    Phase = (float)_rng.NextDouble() * Mathf.Tau,
+                    Speed = 0.55f + (float)_rng.NextDouble() * 0.65f,
+                    Radius = 0.6f + (float)_rng.NextDouble() * 1.1f,
+                };
+            }
         }
 
         _fireflyNode = new MultiMeshInstance3D
@@ -718,17 +757,37 @@ public partial class FreeGlyphFx : Node3D
         for (int i = 0; i < FireflyCount; i++)
         {
             ref var ff = ref _fireflies[i];
+            bool isMoth = i < FireflyCount / 2;
             float t = _time * ff.Speed + ff.Phase;
             var pos = ff.Anchor + new Vector3(
                 Mathf.Sin(t) * ff.Radius,
-                Mathf.Sin(t * 1.7f + 0.5f) * 0.28f,
-                Mathf.Cos(t * 0.85f) * ff.Radius);
-            float pulse = 0.30f + 0.70f * (0.5f + 0.5f * Mathf.Sin(t * 2.4f));
-            float s = 0.65f + 0.35f * pulse;
+                Mathf.Sin(t * (isMoth ? 3.2f : 1.7f) + 0.5f) * (isMoth ? 0.22f : 0.28f),
+                Mathf.Cos(t * (isMoth ? 1.15f : 0.85f)) * ff.Radius);
+            float pulse = isMoth
+                ? 0.65f + 0.35f * Mathf.Sin(t * 7.0f)
+                : 0.30f + 0.70f * (0.5f + 0.5f * Mathf.Sin(t * 2.4f));
+            float s = (isMoth ? 0.58f : 0.65f) + 0.35f * pulse;
             _fireflyMm.SetInstanceTransform(i, new Transform3D(Basis.FromScale(Vector3.One * s), pos));
-            _fireflyMm.SetInstanceColor(i, new Color(0.95f, 0.96f, 0.52f, pulse * nightVis * 0.85f));
-            // Row 7 (fire): col 4='*' when bright, col 1='.' when dim.
-            _fireflyMm.SetInstanceCustomData(i, new Color(pulse > 0.62f ? 4f : 1f, 7f, 1f, 0f));
+            Color col = isMoth
+                ? new Color(0.98f, 0.90f, 0.72f, pulse * nightVis * 0.88f)
+                : new Color(0.95f, 0.96f, 0.52f, pulse * nightVis * 0.85f);
+            _fireflyMm.SetInstanceColor(i, col);
+            if (isMoth)
+                _fireflyMm.SetInstanceCustomData(i, new Color(Mathf.Sin(_time * 16f + ff.Phase) > 0f ? 7f : 3f, 6f, 1f, 0f));
+            else
+                _fireflyMm.SetInstanceCustomData(i, new Color(pulse > 0.62f ? 4f : 1f, 7f, 1f, 0f));
+        }
+    }
+
+    private static void CollectLampAnchors(Node? root, System.Collections.Generic.List<Vector3> anchors)
+    {
+        if (root == null) return;
+        foreach (Node child in root.GetChildren())
+        {
+            if (child is OmniLight3D omni)
+                anchors.Add(omni.GlobalPosition);
+            else
+                CollectLampAnchors(child, anchors);
         }
     }
 

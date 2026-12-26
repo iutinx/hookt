@@ -81,11 +81,9 @@ public partial class WorldLighting : Node3D
         _elapsed += dt;
 
         if (AutoCycle && DayLengthSeconds > 0f)
-        {
             TimeOfDay = (TimeOfDay + dt / DayLengthSeconds) % 1f;
-            ApplyTimeOfDay();
-        }
 
+        ApplyTimeOfDay();
         UpdateFireFlicker();
     }
 
@@ -147,10 +145,27 @@ public partial class WorldLighting : Node3D
         float[] pitch = [-50f, -28f, -56f, -26f];
         float[] yaw = [-30f, 55f, 18f, -70f];
 
-        CurrentBgColor = bg[i0].Lerp(bg[i1], s);
+        Color targetBg = bg[i0].Lerp(bg[i1], s);
+        Color targetAmb = amb[i0].Lerp(amb[i1], s);
+        float targetAmbE = Mathf.Lerp(ambE[i0], ambE[i1], s);
+
+        // Blend active world event atmosphere (e.g., Aurora Borealis emerald-cyan glow, Golden Tide warmth).
+        var ev = GameSession.Instance?.ActiveEvent;
+        if (ev != null)
+        {
+            Color evAmb = new(ev.AmbientHex);
+            float pulse = 0.85f + 0.15f * Mathf.Sin(_elapsed * 1.4f);
+            targetBg = targetBg.Lerp(evAmb * 0.28f, 0.55f);
+            targetAmb = targetAmb.Lerp(evAmb, 0.52f * pulse);
+            targetAmbE *= 1.12f;
+            if (ev.ForcesRain && GetTree().GetFirstNodeInGroup("free_glyph_fx") is FreeGlyphFx fx && !fx.RainEnabled)
+                fx.SetRain(true);
+        }
+
+        CurrentBgColor = targetBg;
         _env.BackgroundColor = CurrentBgColor;
-        _env.AmbientLightColor = amb[i0].Lerp(amb[i1], s);
-        _env.AmbientLightEnergy = Mathf.Lerp(ambE[i0], ambE[i1], s);
+        _env.AmbientLightColor = targetAmb;
+        _env.AmbientLightEnergy = targetAmbE;
 
         _skyLight.LightColor = dir[i0].Lerp(dir[i1], s);
         _skyLight.LightEnergy = Mathf.Lerp(dirE[i0], dirE[i1], s);
