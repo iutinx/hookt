@@ -80,6 +80,8 @@ public class PlayerProfileTests
         var loaded = PlayerProfile.FromJson(json);
 
         Assert.Equal(profile.Coins, loaded.Coins);
+        Assert.Equal(profile.Level, loaded.Level);
+        Assert.Equal(profile.Xp, loaded.Xp);
         Assert.Equal("rod_cedar", loaded.EquippedRodId);
         Assert.Equal("bait_worm", loaded.EquippedBaitId);
         Assert.Equal(15, loaded.BaitCounts["bait_worm"]);
@@ -87,5 +89,36 @@ public class PlayerProfileTests
         Assert.True(loaded.Inventory[0].Locked);
         Assert.Equal(3.1, loaded.Bestiary["fish_moonscale"].RecordWeightKg);
         Assert.Contains("mut_luminous", loaded.Bestiary["fish_moonscale"].MutationsFound);
+    }
+
+    [Fact]
+    public void XpAndLevelUp_HandlesMultiLevelAndLegacySaves()
+    {
+        var profile = new PlayerProfile("rod_driftwood");
+        Assert.Equal(1, profile.Level);
+        Assert.Equal(0, profile.Xp);
+        Assert.Equal(100, profile.XpToNextLevel);
+
+        // Award enough XP to cross Lv 1 -> 2 (100) and Lv 2 -> 3 (150) with 35 left over.
+        var (xpGained, levelsGained) = profile.AddXp(285);
+        Assert.Equal(285, xpGained);
+        Assert.Equal(2, levelsGained);
+        Assert.Equal(3, profile.Level);
+        Assert.Equal(35, profile.Xp);
+
+        // Verify rare/mutated fish awards more XP than common fish.
+        int commonXp = PlayerProfile.CalculateCatchXp(new CatchResult(_db.Fish["fish_ashgill"], 0.8, null, 10));
+        int rareMutXp = PlayerProfile.CalculateCatchXp(new CatchResult(_db.Fish["fish_moonscale"], 3.0, _db.Mutations["mut_luminous"], 90));
+        Assert.True(rareMutXp > commonXp * 2);
+
+        // Verify round-trip preserves Level & Xp.
+        var reloaded = PlayerProfile.FromJson(profile.ToJson());
+        Assert.Equal(3, reloaded.Level);
+        Assert.Equal(35, reloaded.Xp);
+
+        // Legacy JSON missing Level/Xp defaults safely to Level 1, Xp 0.
+        var legacy = PlayerProfile.FromJson("{\"Version\":1,\"Coins\":42,\"EquippedRodId\":\"rod_driftwood\"}");
+        Assert.Equal(1, legacy.Level);
+        Assert.Equal(0, legacy.Xp);
     }
 }
