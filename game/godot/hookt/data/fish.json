@@ -24,6 +24,30 @@
     "lore": "Warm-bellied fish that basks near sunlit shallows."
   },
   {
+    "id": "fish_kelp_perch",
+    "name": "Kelp Perch",
+    "rarity": "common",
+    "tags": ["shallow", "cove"],
+    "baseValue": 14,
+    "weightKg": { "min": 0.4, "max": 2.3 },
+    "behavior": { "type": "steady", "speed": 0.38, "erratic": 0.15, "strength": 1.8 },
+    "conditions": null,
+    "glyph": { "char": "<=)))><", "color": "#6ac47e" },
+    "lore": "Moss-striped perch that hides beneath pier pilings and cove reeds."
+  },
+  {
+    "id": "fish_sand_flounder",
+    "name": "Sand Flounder",
+    "rarity": "common",
+    "tags": ["shallow"],
+    "baseValue": 15,
+    "weightKg": { "min": 0.6, "max": 3.0 },
+    "behavior": { "type": "steady", "speed": 0.32, "erratic": 0.12, "strength": 2.2 },
+    "conditions": null,
+    "glyph": { "char": "<(__)><", "color": "#c7b089" },
+    "lore": "Rests flat against sunlit sandbars until a lure drifts overhead."
+  },
+  {
     "id": "fish_moonscale",
     "name": "Moonscale",
     "rarity": "uncommon",
@@ -34,6 +58,42 @@
     "conditions": { "timeOfDay": ["night", "dusk"] },
     "glyph": { "char": "<*(((><", "color": "#9ec4f5" },
     "lore": "Only surfaces after sundown; its scales reflect the moon like glass."
+  },
+  {
+    "id": "fish_amber_bream",
+    "name": "Amber Bream",
+    "rarity": "uncommon",
+    "tags": ["shallow", "cove"],
+    "baseValue": 30,
+    "weightKg": { "min": 0.9, "max": 3.8 },
+    "behavior": { "type": "steady", "speed": 0.48, "erratic": 0.24, "strength": 2.8 },
+    "conditions": { "timeOfDay": ["day", "dawn", "dusk"] },
+    "glyph": { "char": "<O)))><", "color": "#e8b366" },
+    "lore": "Broad-bodied bronze bream prized by dockside cooks."
+  },
+  {
+    "id": "fish_tide_trout",
+    "name": "Tide Trout",
+    "rarity": "uncommon",
+    "tags": ["shallow", "deep"],
+    "baseValue": 36,
+    "weightKg": { "min": 1.1, "max": 4.8 },
+    "behavior": { "type": "darting", "speed": 0.60, "erratic": 0.30, "strength": 3.2 },
+    "conditions": null,
+    "glyph": { "char": "<~)))><", "color": "#98d4c8" },
+    "lore": "Rides the incoming tidal current along the East Islet channel."
+  },
+  {
+    "id": "fish_reed_pike",
+    "name": "Reed Pike",
+    "rarity": "uncommon",
+    "tags": ["cove", "shallow"],
+    "baseValue": 42,
+    "weightKg": { "min": 1.8, "max": 7.2 },
+    "behavior": { "type": "darting", "speed": 0.64, "erratic": 0.36, "strength": 3.8 },
+    "conditions": null,
+    "glyph": { "char": "<====><", "color": "#7ea862" },
+    "lore": "Ambush hunter lurking in the sheltered cove shadows."
   },
   {
     "id": "fish_raindarter",
@@ -48,6 +108,30 @@
     "lore": "Hunts insects knocked onto the water during heavy squalls."
   },
   {
+    "id": "fish_coral_snapper",
+    "name": "Coral Snapper",
+    "rarity": "rare",
+    "tags": ["shallow", "deep"],
+    "baseValue": 68,
+    "weightKg": { "min": 1.5, "max": 6.0 },
+    "behavior": { "type": "darting", "speed": 0.68, "erratic": 0.44, "strength": 4.5 },
+    "conditions": null,
+    "glyph": { "char": "<%)))><", "color": "#f0685a" },
+    "lore": "Flashes bright vermilion beneath the pier lanterns when hooked."
+  },
+  {
+    "id": "fish_mist_salmon",
+    "name": "Mist Salmon",
+    "rarity": "rare",
+    "tags": ["deep", "cove"],
+    "baseValue": 76,
+    "weightKg": { "min": 2.4, "max": 8.5 },
+    "behavior": { "type": "heavy", "speed": 0.62, "erratic": 0.38, "strength": 5.2 },
+    "conditions": { "timeOfDay": ["dawn", "dusk", "night"] },
+    "glyph": { "char": "<§)))><", "color": "#e08fa0" },
+    "lore": "Migrates through twilight currents in shimmering silver schools."
+  },
+  {
     "id": "fish_ironcarp",
     "name": "Ironcarp",
     "rarity": "epic",
@@ -60,6 +144,30 @@
     "lore": "Sluggish and dense as anchor chain; tests any line cast past the drop-off."
   },
   {
+    "id": "fish_dusk_barracuda",
+    "name": "Dusk Barracuda",
+    "rarity": "epic",
+    "tags": ["deep", "night"],
+    "baseValue": 155,
+    "weightKg": { "min": 3.5, "max": 13.5 },
+    "behavior": { "type": "erratic", "speed": 0.80, "erratic": 0.62, "strength": 6.8 },
+    "conditions": { "timeOfDay": ["dusk", "night"] },
+    "glyph": { "char": "<====#><", "color": "#a992e8" },
+    "lore": "Strikes like silver lightning out of the twilight drop-off."
+  },
+  {
+    "id": "fish_cliff_grouper",
+    "name": "Cliff Grouper",
+    "rarity": "epic",
+    "tags": ["deep", "heavy"],
+    "baseValue": 162,
+    "weightKg": { "min": 6.0, "max": 24.0 },
+    "behavior": { "type": "heavy", "speed": 0.44, "erratic": 0.28, "strength": 8.2 },
+    "conditions": null,
+    "glyph": { "char": "<@)))><", "color": "#6f867a" },
+    "lore": "Ancient boulder-backed titan dwelling beneath the NE rocky cliffs."
+  },
+  {
     "id": "fish_lantern_eel",
     "name": "Lantern Eel",
     "rarity": "legendary",
@@ -70,5 +178,53 @@
     "conditions": { "timeOfDay": ["night"] },
     "glyph": { "char": "~~~*><", "color": "#ffd166" },
     "lore": "Drifts up from the midnight trench like a drowned spark."
+  },
+  {
+    "id": "fish_aurora_koi",
+    "name": "Aurora Koi",
+    "rarity": "legendary",
+    "tags": ["deep", "night"],
+    "baseValue": 385,
+    "weightKg": { "min": 2.5, "max": 11.0 },
+    "behavior": { "type": "erratic", "speed": 0.82, "erratic": 0.68, "strength": 8.6 },
+    "conditions": { "timeOfDay": ["night", "dawn"] },
+    "glyph": { "char": "<✦)))><", "color": "#5ef5df" },
+    "lore": "Legend says its fins trail ribbons of northern light across dark waves."
+  },
+  {
+    "id": "fish_basalt_crab",
+    "name": "Basalt Crab",
+    "rarity": "uncommon",
+    "tags": ["atoll", "shallow"],
+    "baseValue": 44,
+    "weightKg": { "min": 1.2, "max": 5.2 },
+    "behavior": { "type": "heavy", "speed": 0.45, "erratic": 0.25, "strength": 4.0 },
+    "conditions": null,
+    "glyph": { "char": "(\\/)o_o(\\/)", "color": "#8f7a96" },
+    "lore": "Armored in dark volcanic shell along the basalt ledges of Obsidian Atoll."
+  },
+  {
+    "id": "fish_ember_ray",
+    "name": "Ember Ray",
+    "rarity": "rare",
+    "tags": ["atoll", "deep"],
+    "baseValue": 92,
+    "weightKg": { "min": 3.8, "max": 14.5 },
+    "behavior": { "type": "darting", "speed": 0.72, "erratic": 0.46, "strength": 5.8 },
+    "conditions": null,
+    "glyph": { "char": "<~===~>", "color": "#ff8854" },
+    "lore": "Glides silently over the warm caldera vents of Obsidian Atoll."
+  },
+  {
+    "id": "fish_void_oarfish",
+    "name": "Void Oarfish",
+    "rarity": "legendary",
+    "tags": ["atoll", "deep", "night"],
+    "baseValue": 450,
+    "weightKg": { "min": 8.0, "max": 36.0 },
+    "behavior": { "type": "erratic", "speed": 0.88, "erratic": 0.74, "strength": 9.4 },
+    "conditions": null,
+    "glyph": { "char": "~~~◈===><", "color": "#b884ff" },
+    "lore": "A luminous ribbon-bodied serpent rising from the center of the Abyss Atoll caldera."
   }
 ]

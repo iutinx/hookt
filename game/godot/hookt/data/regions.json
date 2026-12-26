@@ -8,21 +8,35 @@
         "id": "shallows",
         "minCastDistance": 0.0,
         "entries": [
-          { "fish": "fish_ashgill", "weight": 55 },
-          { "fish": "fish_cinderfin", "weight": 45 },
-          { "fish": "fish_moonscale", "weight": 40 },
-          { "fish": "fish_raindarter", "weight": 35 }
+          { "fish": "fish_ashgill", "weight": 45 },
+          { "fish": "fish_cinderfin", "weight": 38 },
+          { "fish": "fish_kelp_perch", "weight": 42 },
+          { "fish": "fish_sand_flounder", "weight": 36 },
+          { "fish": "fish_moonscale", "weight": 36 },
+          { "fish": "fish_amber_bream", "weight": 34 },
+          { "fish": "fish_tide_trout", "weight": 32 },
+          { "fish": "fish_reed_pike", "weight": 28 },
+          { "fish": "fish_raindarter", "weight": 35 },
+          { "fish": "fish_coral_snapper", "weight": 30 }
         ]
       },
       {
         "id": "deep",
         "minCastDistance": 0.6,
         "entries": [
-          { "fish": "fish_ashgill", "weight": 30 },
-          { "fish": "fish_moonscale", "weight": 45 },
-          { "fish": "fish_raindarter", "weight": 40 },
-          { "fish": "fish_ironcarp", "weight": 35 },
-          { "fish": "fish_lantern_eel", "weight": 20 }
+          { "fish": "fish_ashgill", "weight": 25 },
+          { "fish": "fish_kelp_perch", "weight": 25 },
+          { "fish": "fish_moonscale", "weight": 36 },
+          { "fish": "fish_tide_trout", "weight": 34 },
+          { "fish": "fish_reed_pike", "weight": 28 },
+          { "fish": "fish_raindarter", "weight": 32 },
+          { "fish": "fish_coral_snapper", "weight": 34 },
+          { "fish": "fish_mist_salmon", "weight": 32 },
+          { "fish": "fish_ironcarp", "weight": 34 },
+          { "fish": "fish_dusk_barracuda", "weight": 28 },
+          { "fish": "fish_cliff_grouper", "weight": 26 },
+          { "fish": "fish_lantern_eel", "weight": 18 },
+          { "fish": "fish_aurora_koi", "weight": 16 }
         ]
       }
     ],
@@ -36,6 +50,49 @@
     "weather": [
       { "weather": "clear", "weight": 70 },
       { "weather": "rain", "weight": 30 }
+    ]
+  },
+  {
+    "id": "region_abyss_atoll",
+    "name": "Obsidian Atoll",
+    "biome": "volcanic_trench",
+    "zones": [
+      {
+        "id": "shallows",
+        "minCastDistance": 0.0,
+        "entries": [
+          { "fish": "fish_ashgill", "weight": 26 },
+          { "fish": "fish_moonscale", "weight": 34 },
+          { "fish": "fish_basalt_crab", "weight": 46 },
+          { "fish": "fish_coral_snapper", "weight": 34 },
+          { "fish": "fish_ember_ray", "weight": 26 }
+        ]
+      },
+      {
+        "id": "deep",
+        "minCastDistance": 0.45,
+        "entries": [
+          { "fish": "fish_basalt_crab", "weight": 30 },
+          { "fish": "fish_ember_ray", "weight": 44 },
+          { "fish": "fish_ironcarp", "weight": 32 },
+          { "fish": "fish_dusk_barracuda", "weight": 34 },
+          { "fish": "fish_cliff_grouper", "weight": 32 },
+          { "fish": "fish_lantern_eel", "weight": 22 },
+          { "fish": "fish_aurora_koi", "weight": 18 },
+          { "fish": "fish_void_oarfish", "weight": 24 }
+        ]
+      }
+    ],
+    "rarityWeights": {
+      "common": 36,
+      "uncommon": 32,
+      "rare": 18,
+      "epic": 10,
+      "legendary": 4
+    },
+    "weather": [
+      { "weather": "clear", "weight": 55 },
+      { "weather": "rain", "weight": 45 }
     ]
   }
 ]

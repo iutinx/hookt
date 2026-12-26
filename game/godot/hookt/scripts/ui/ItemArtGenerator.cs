@@ -64,12 +64,27 @@ public static class ItemArtGenerator
         {
             "fish_ashgill" => PaintFish(0.22f, 0.11f, new Color("d2be96"), new Color("8c7b5c"), FishShape.Minnow),
             "fish_cinderfin" => PaintFish(0.26f, 0.22f, new Color("e57e4c"), new Color("f7c068"), FishShape.Sunfish),
+            "fish_kelp_perch" => PaintFish(0.25f, 0.17f, new Color("4ea864"), new Color("9ef0a4"), FishShape.Sunfish),
+            "fish_sand_flounder" => PaintFish(0.32f, 0.26f, new Color("bda680"), new Color("e8d9be"), FishShape.Moonfish),
             "fish_moonscale" => PaintFish(0.25f, 0.30f, new Color("96c4f8"), new Color("e4f3ff"), FishShape.Moonfish),
+            "fish_amber_bream" => PaintFish(0.28f, 0.24f, new Color("d99848"), new Color("ffe09e"), FishShape.Carp),
+            "fish_tide_trout" => PaintFish(0.31f, 0.14f, new Color("74c4b8"), new Color("f0b4c2"), FishShape.Minnow),
+            "fish_reed_pike" => PaintFish(0.39f, 0.11f, new Color("6a944e"), new Color("b8db98"), FishShape.Pike),
             "fish_raindarter" => PaintFish(0.36f, 0.12f, new Color("54cce8"), new Color("b4f6ff"), FishShape.Pike),
+            "fish_coral_snapper" => PaintFish(0.30f, 0.21f, new Color("e8584a"), new Color("ffaca0"), FishShape.Sunfish),
+            "fish_mist_salmon" => PaintFish(0.35f, 0.17f, new Color("c87688"), new Color("e8dce6"), FishShape.Minnow),
             "fish_ironcarp" => PaintFish(0.37f, 0.28f, new Color("8394b5"), new Color("c2cfe6"), FishShape.Carp),
+            "fish_dusk_barracuda" => PaintFish(0.42f, 0.10f, new Color("8c76d4"), new Color("e0d4ff"), FishShape.Pike),
+            "fish_cliff_grouper" => PaintFish(0.40f, 0.31f, new Color("5e786b"), new Color("a4bfb0"), FishShape.Carp),
             "fish_lantern_eel" => PaintEel(new Color("425e7d"), new Color("ffd166")),
+            "fish_aurora_koi" => PaintFish(0.36f, 0.23f, new Color("4ce8d2"), new Color("ffd875"), FishShape.Moonfish),
+            "fish_basalt_crab" => PaintFish(0.28f, 0.25f, new Color("746282"), new Color("c2a8d4"), FishShape.Sunfish),
+            "fish_ember_ray" => PaintFish(0.38f, 0.30f, new Color("d9603b"), new Color("ffb86c"), FishShape.Moonfish),
+            "fish_void_oarfish" => PaintEel(new Color("583c8c"), new Color("7cf7ff")),
             var r when r.StartsWith("rod_") => PaintRod(id),
             var b when b.StartsWith("bait_") => PaintBait(id),
+            var bb when bb.StartsWith("bobber_") => PaintBobber(id),
+            var ln when ln.StartsWith("lantern_") => PaintLantern(id),
             _ => PaintFish(0.26f, 0.16f, new Color("9fb8d8"), new Color("dceeff"), FishShape.Minnow),
         };
 
@@ -264,6 +279,75 @@ public static class ItemArtGenerator
                     Color c = ((x + y) / 7) % 2 == 0 ? primary : secondary;
                     img.SetPixel(x, y, new Color(c.R * shade, c.G * shade, c.B * shade, 1f));
                 }
+            }
+        }
+        return img;
+    }
+
+    private static Image PaintBobber(string id)
+    {
+        var def = Hookt.Core.Economy.GearCatalog.FindBobber(id);
+        Color topCol = new(def.PrimaryHex);
+        Color botCol = new(def.AccentHex);
+        int s = BaitCanvasSize;
+        var img = Image.CreateEmpty(s, s, false, Image.Format.Rgba8);
+        img.Fill(Colors.Transparent);
+        float cx = s * 0.5f, cy = s * 0.54f, r = s * 0.28f;
+
+        for (int y = 0; y < s; y++)
+        for (int x = 0; x < s; x++)
+        {
+            float dx = x - cx, dy = y - cy;
+            float d = MathF.Sqrt(dx * dx + dy * dy);
+            // Stem at top of bobber
+            if (MathF.Abs(dx) <= 3.5f && y >= cy - r - 18 && y <= cy - r + 2)
+            {
+                img.SetPixel(x, y, botCol * 0.88f);
+                continue;
+            }
+            if (d > r) continue;
+            float nz = MathF.Sqrt(MathF.Max(0f, 1f - (d / r) * (d / r)));
+            float lit = 0.45f + 0.55f * Math.Clamp(nz * 0.75f - dx / r * 0.35f - dy / r * 0.35f, 0f, 1f);
+            Color baseC = dy < 0f ? topCol : botCol;
+            if (MathF.Abs(dy) < 2.2f) baseC = new Color("242b38");
+            img.SetPixel(x, y, baseC * lit);
+        }
+        return img;
+    }
+
+    private static Image PaintLantern(string id)
+    {
+        var def = Hookt.Core.Economy.GearCatalog.FindLantern(id);
+        Color glowCol = def.LightEnergy > 0f ? new Color(def.LightHex) : new Color("607088");
+        Color frameCol = new("4a5468");
+        int s = BaitCanvasSize;
+        var img = Image.CreateEmpty(s, s, false, Image.Format.Rgba8);
+        img.Fill(Colors.Transparent);
+        float cx = s * 0.5f;
+
+        for (int y = 0; y < s; y++)
+        for (int x = 0; x < s; x++)
+        {
+            float dx = MathF.Abs(x - cx);
+            // Handle ring
+            if (y >= 12 && y <= 24 && MathF.Abs(MathF.Sqrt((x - cx) * (x - cx) + (y - 22) * (y - 22)) - 9f) < 2.2f)
+            {
+                img.SetPixel(x, y, frameCol * 1.2f);
+                continue;
+            }
+            // Cap & base
+            if ((y >= 24 && y <= 32 && dx <= 16f + (y - 24) * 0.8f) || (y >= 70 && y <= 78 && dx <= 20f))
+            {
+                img.SetPixel(x, y, frameCol);
+                continue;
+            }
+            // Glass lantern body
+            if (y > 32 && y < 70 && dx <= 18f)
+            {
+                bool rib = dx > 14.5f || dx < 1.8f;
+                float core = 1f - MathF.Sqrt((x - cx) * (x - cx) + (y - 51) * (y - 51)) / 24f;
+                Color c = rib ? frameCol * 0.9f : glowCol * (0.55f + 0.65f * Math.Clamp(core, 0f, 1f));
+                img.SetPixel(x, y, c);
             }
         }
         return img;

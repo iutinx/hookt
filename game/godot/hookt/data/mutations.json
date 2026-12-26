@@ -9,12 +9,39 @@
     "conditions": null
   },
   {
+    "id": "mut_shiny",
+    "name": "Shiny",
+    "weight": 8,
+    "valueMultiplier": 1.85,
+    "tint": "#d8f0ff",
+    "glow": true,
+    "conditions": null
+  },
+  {
+    "id": "mut_sparkling",
+    "name": "Sparkling",
+    "weight": 6,
+    "valueMultiplier": 2.1,
+    "tint": "#ffe985",
+    "glow": true,
+    "conditions": null
+  },
+  {
     "id": "mut_gilded",
     "name": "Gilded",
     "weight": 4,
     "valueMultiplier": 2.2,
     "tint": "#f4c95d",
     "glow": false,
+    "conditions": null
+  },
+  {
+    "id": "mut_frozen",
+    "name": "Frozen",
+    "weight": 4,
+    "valueMultiplier": 2.3,
+    "tint": "#7de8ff",
+    "glow": true,
     "conditions": null
   },
   {
