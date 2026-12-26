@@ -1,0 +1,10 @@
+[gd_scene load_steps=2 format=3]
+
+[ext_resource type="Script" path="res://scripts/world/NpcProp.cs" id="1"]
+
+[node name="OldAnglerNpc" type="Node3D"]
+script = ExtResource("1")
+Role = 1
+DisplayName = "Old Angler"
+Greeting = "Quiet waters tonight, traveler. Looking for a watch duty or a tip?"
+InteractRadius = 3.6

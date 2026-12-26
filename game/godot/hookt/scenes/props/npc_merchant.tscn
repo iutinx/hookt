@@ -1,0 +1,10 @@
+[gd_scene load_steps=2 format=3]
+
+[ext_resource type="Script" path="res://scripts/world/NpcProp.cs" id="1"]
+
+[node name="MerchantNpc" type="Node3D"]
+script = ExtResource("1")
+Role = 0
+DisplayName = "Dockside Merchant"
+Greeting = "Welcome to Hookt Dockside! May I help you with your haul or gear?"
+InteractRadius = 3.8
