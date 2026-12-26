@@ -297,6 +297,66 @@ public partial class MapQuery : Node3D
         return true;
     }
 
+    /// <summary>
+    /// Intersects an isometric camera ray against walkable docks/bridges, CSG terrain, and finally the water plane.
+    /// Returns true if the ray hits a valid point and sets <paramref name="hitLand"/> accordingly.
+    /// </summary>
+    public bool RaycastWorld(Vector3 rayOrigin, Vector3 rayDir, out Vector3 worldPos, out bool hitLand)
+    {
+        worldPos = Vector3.Zero;
+        hitLand = false;
+        if (Mathf.Abs(rayDir.Y) < 0.0001f) return false;
+
+        float bestDist = float.PositiveInfinity;
+
+        // 1. Check analytical walkable surfaces (piers, jetties, bridges).
+        for (int i = 0; i < _walkables.Count; i++)
+        {
+            var s = _walkables[i];
+            float topWorldY = (s.Node.GlobalTransform * new Vector3(0f, s.TopLocalY, 0f)).Y;
+            float t = (topWorldY - rayOrigin.Y) / rayDir.Y;
+            if (t <= 0f || t >= bestDist) continue;
+            var hit = rayOrigin + rayDir * t;
+            if (s.ContainsXZ(hit.X, hit.Z, margin: 0f, out float exactY))
+            {
+                bestDist = t;
+                worldPos = new Vector3(hit.X, exactY, hit.Z);
+                hitLand = true;
+            }
+        }
+
+        // 2. Check Godot 3D physics walkable trimesh / CSG terrain.
+        if (_hasTrimeshWalkables)
+        {
+            var space = GetWorld3D()?.DirectSpaceState;
+            if (space != null)
+            {
+                var query = PhysicsRayQueryParameters3D.Create(rayOrigin, rayOrigin + rayDir * 280f, WalkablePhysicsLayer);
+                var hit = space.IntersectRay(query);
+                if (hit.Count > 0)
+                {
+                    var pos = hit["position"].AsVector3();
+                    float dist = rayOrigin.DistanceTo(pos);
+                    if (pos.Y > WaterY + 0.02f && dist < bestDist)
+                    {
+                        bestDist = dist;
+                        worldPos = pos;
+                        hitLand = true;
+                    }
+                }
+            }
+        }
+
+        if (hitLand) return true;
+
+        // 3. Fallback to horizontal water plane y = WaterY.
+        float tw = (WaterY - rayOrigin.Y) / rayDir.Y;
+        if (tw < 0f) return false;
+        worldPos = rayOrigin + rayDir * tw;
+        hitLand = false;
+        return true;
+    }
+
     public bool IsNearWater(float x, float z, float radius = 3.4f)
     {
         for (int i = 0; i < 8; i++)
@@ -304,6 +364,42 @@ public partial class MapQuery : Node3D
             float a = i * (Mathf.Tau / 8f);
             if (IsOverWater(x + Mathf.Cos(a) * radius, z + Mathf.Sin(a) * radius))
                 return true;
+        }
+        return false;
+    }
+
+    /// <summary>Returns true when a boat hull centered at (x, z) sits cleanly in open water.</summary>
+    public bool IsHullClearInWater(float x, float z, float hullRadius = 0.88f)
+    {
+        if (!IsOverWater(x, z)) return false;
+        for (int i = 0; i < 6; i++)
+        {
+            float a = i * (Mathf.Tau / 6f);
+            if (!IsOverWater(x + Mathf.Cos(a) * hullRadius, z + Mathf.Sin(a) * hullRadius))
+                return false;
+        }
+        return true;
+    }
+
+    /// <summary>Finds the nearest walkable pier or dry shoreline point within maxRadius for boat disembark.</summary>
+    public bool TryFindNearestLanding(Vector3 from, float maxRadius, out Vector3 landPos)
+    {
+        landPos = Vector3.Zero;
+        float[] rings = [1.4f, 2.2f, 3.0f, 3.8f, maxRadius];
+        foreach (float r in rings)
+        {
+            if (r > maxRadius + 0.01f) continue;
+            for (int i = 0; i < 16; i++)
+            {
+                float a = i * (Mathf.Tau / 16f);
+                float tx = from.X + Mathf.Cos(a) * r;
+                float tz = from.Z + Mathf.Sin(a) * r;
+                if (!IsBlockedByObstacle(tx, tz) && TrySampleGround(tx, tz, 99f, margin: 0.35f, maxStepUp: 99f, out float ty) && ty > WaterY + 0.08f)
+                {
+                    landPos = new Vector3(tx, ty, tz);
+                    return true;
+                }
+            }
         }
         return false;
     }

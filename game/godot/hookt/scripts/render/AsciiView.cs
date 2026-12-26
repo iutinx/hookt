@@ -34,6 +34,7 @@ public partial class AsciiView : Control
     private ShaderMaterial _fadeMaterial = null!;
     private ShaderMaterial _postMaterial = null!;
     private TextureRect _fadeDisplay = null!;
+    private Node3D? _worldNode;
     private IsoCamera? _iso;
     private World.WorldLighting? _lighting;
     private Vector2I _viewCells, _totalCells;
@@ -141,11 +142,14 @@ public partial class AsciiView : Control
 
         // Host the 3D world directly under the root viewport; skip instantiating if a world
         // Node3D was already placed directly as a child in main.tscn.
-        bool hasWorldChild = false;
         foreach (Node child in GetChildren())
-            if (child is Node3D) { hasWorldChild = true; break; }
-        if (!hasWorldChild && World != null)
-            AddChild(World.Instantiate());
+            if (child is Node3D n3) { _worldNode = n3; break; }
+
+        if (_worldNode == null && World != null)
+        {
+            _worldNode = World.Instantiate<Node3D>();
+            AddChild(_worldNode);
+        }
 
         var idEnv = new Godot.Environment
         {
@@ -273,22 +277,59 @@ public partial class AsciiView : Control
         AddChild(new UI.FishingHud { Name = "FishingHud" });
         AddChild(new UI.Hotbar { Name = "Hotbar" });
         AddChild(new UI.MenuOverlay { Name = "MenuOverlay" });
+        AddChild(new UI.QuestBookOverlay { Name = "QuestBookOverlay" });
+        AddChild(new UI.DialogueOverlay { Name = "DialogueOverlay" });
         AddChild(new UI.TitlePauseOverlay { Name = "TitlePauseOverlay" });
 
         Resized += UpdateGrid;
         UpdateGrid();
     }
 
+    public void LoadIsland(string scenePath, string regionId)
+    {
+        var packed = GD.Load<PackedScene>(scenePath);
+        if (packed == null) return;
+
+        _activeFaders.Clear();
+        UpdateFadeOverlayState();
+
+        if (_worldNode != null && GodotObject.IsInstanceValid(_worldNode))
+        {
+            RemoveChild(_worldNode);
+            _worldNode.QueueFree();
+        }
+        _iso = null;
+        _lighting = null;
+
+        GameSession.Instance?.SetRegion(regionId);
+        _worldNode = packed.Instantiate<Node3D>();
+        AddChild(_worldNode);
+        MoveChild(_worldNode, 6); // keep right after SubViewports, before UI TextureRects
+        AudioManager.Instance?.PlaySfx("splash", volumeDb: -2f, pitchScale: 0.85f);
+        AudioManager.Instance?.PlaySfx("level_up", volumeDb: -4f, pitchScale: 0.92f);
+    }
+
     public override void _Process(double delta)
     {
+        if (_iso != null && !GodotObject.IsInstanceValid(_iso)) _iso = null;
+        if (_lighting != null && !GodotObject.IsInstanceValid(_lighting)) _lighting = null;
         _iso ??= GetTree().GetFirstNodeInGroup("iso_camera") as IsoCamera;
         if (_iso == null) return;
 
         var basis = _iso.ViewBasis;
         var eye = _iso.EyePosition;
 
+        float activeCamSize = CameraSize / Mathf.Max(0.25f, _iso.CurrentZoom);
+        _colorCam.Size = activeCamSize;
+        _idCam.Size = activeCamSize;
+        _fadeColorCam.Size = activeCamSize;
+        _fadeIdCam.Size = activeCamSize;
+        float visibleCamSize = activeCamSize * _viewCells.Y / _totalCells.Y;
+        _fxCam.Size = visibleCamSize;
+        _charCam.Size = visibleCamSize;
+
         // World size of one glyph cell in camera space.
-        float cellY = CameraSize / _totalCells.Y;
+        float cellY = activeCamSize / _totalCells.Y;
         float cellX = cellY * CellWidth / CellHeight;
 
         // Snap the eye to a fixed lattice along the camera's right/up axes.
@@ -358,6 +399,17 @@ public partial class AsciiView : Control
         }
         worldHit = origin + dir * t;
         return true;
+    }
+
+    /// <summary>Intersects a screen-space mouse position against walkable land/piers first, then water.</summary>
+    public bool ScreenToWorld(Vector2 screenPos, out Vector3 worldHit, out bool hitLand)
+    {
+        Vector3 origin = _fxCam.ProjectRayOrigin(screenPos);
+        Vector3 dir = _fxCam.ProjectRayNormal(screenPos);
+        if (Hookt.World.MapQuery.Instance != null)
+            return Hookt.World.MapQuery.Instance.RaycastWorld(origin, dir, out worldHit, out hitLand);
+        hitLand = false;
+        return ScreenToWaterPlane(screenPos, Hookt.World.MapQuery.WaterY, out worldHit);
     }
 
     private void Resize(int step) => SetCellWidth(CellWidth + step);
