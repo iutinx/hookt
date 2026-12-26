@@ -17,13 +17,22 @@
 [ext_resource type="PackedScene" path="res://scenes/props/tree_pine.tscn" id="15_pine"]
 [ext_resource type="PackedScene" path="res://scenes/props/boulder_cluster.tscn" id="16_rock"]
 [ext_resource type="PackedScene" path="res://scenes/props/fishing_zone.tscn" id="17_zone"]
+[ext_resource type="PackedScene" path="res://scenes/props/npc_merchant.tscn" id="18_npc_merch"]
+[ext_resource type="PackedScene" path="res://scenes/props/npc_angler.tscn" id="19_npc_angler"]
+[ext_resource type="PackedScene" path="res://scenes/props/rowboat.tscn" id="20_boat"]
+[ext_resource type="PackedScene" path="res://scenes/props/fishing_hut.tscn" id="21_hut"]
+[ext_resource type="PackedScene" path="res://scenes/props/barrel_stack.tscn" id="22_barrels"]
+[ext_resource type="PackedScene" path="res://scenes/props/signpost.tscn" id="23_sign"]
+[ext_resource type="PackedScene" path="res://scenes/props/stone_arch.tscn" id="24_arch"]
+[ext_resource type="PackedScene" path="res://scenes/props/reeds_patch.tscn" id="25_reeds"]
+[ext_resource type="PackedScene" path="res://scenes/islands/obsidian_atoll.tscn" id="26_atoll"]
 
 [sub_resource type="ShaderMaterial" id="ShaderMaterial_water"]
 shader = ExtResource("4_water")
 shader_parameter/atlas = ExtResource("5_atlas")
 
 [sub_resource type="PlaneMesh" id="PlaneMesh_water"]
-size = Vector2(220, 220)
+size = Vector2(460, 460)
 
 [sub_resource type="BoxMesh" id="Mesh_main_pier"]
 size = Vector3(3.8, 0.24, 14.5)
@@ -264,6 +273,45 @@ transform = Transform3D(0.85, 0, 0, 0, 0.85, 0, 0, 0, 0.85, 22.8, 0.23, 8.2)
 
 [node name="MerchantStall" parent="Props" instance=ExtResource("13_stall")]
 transform = Transform3D(0.965926, 0, -0.258819, 0, 1, 0, 0.258819, 0, 0.965926, 5.2, 0.23, 2.6)
+
+[node name="MerchantNpc" parent="Props" instance=ExtResource("18_npc_merch")]
+transform = Transform3D(0.965926, 0, -0.258819, 0, 1, 0, 0.258819, 0, 0.965926, 5.4, 0.23, 1.45)
+
+[node name="OldAnglerNpc" parent="Props" instance=ExtResource("19_npc_angler")]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 2.55, 0.35, 10.6)
+
+[node name="PierRowboat" parent="Props" instance=ExtResource("20_boat")]
+transform = Transform3D(0.965926, 0, 0.258819, 0, 1, 0, -0.258819, 0, 0.965926, 1.0, -0.47, 20.6)
+
+[node name="SeaBuoy1" parent="Props" instance=ExtResource("12_lamp")]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 8.5, -0.45, 29.0)
+
+[node name="SeaBuoy2" parent="Props" instance=ExtResource("12_lamp")]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 16.5, -0.45, 38.0)
+
+[node name="SeaBuoy3" parent="Props" instance=ExtResource("12_lamp")]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 24.0, -0.45, 46.5)
+
+[node name="ObsidianAtoll" parent="." instance=ExtResource("26_atoll")]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 46.0, 0.0, 50.0)
+
+[node name="FishingHut" parent="Props" instance=ExtResource("21_hut")]
+transform = Transform3D(0.939693, 0, 0.34202, 0, 1, 0, -0.34202, 0, 0.939693, -7.2, 0.23, 2.2)
+
+[node name="BarrelStackPier" parent="Props" instance=ExtResource("22_barrels")]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 6.2, 0.23, 7.2)
+
+[node name="TrailSignpost" parent="Props" instance=ExtResource("23_sign")]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0.8, 0.23, 6.1)
+
+[node name="CliffStoneArch" parent="Props" instance=ExtResource("24_arch")]
+transform = Transform3D(0.766044, 0, -0.642788, 0, 1, 0, 0.642788, 0, 0.766044, 9.2, 0.23, -5.2)
+
+[node name="CoveReeds1" parent="Props" instance=ExtResource("25_reeds")]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -11.5, 0.08, 9.5)
+
+[node name="CoveReeds2" parent="Props" instance=ExtResource("25_reeds")]
+transform = Transform3D(0.866025, 0, 0.5, 0, 1, 0, -0.5, 0, 0.866025, -13.2, 0.08, 2.2)
 
 [node name="PierLantern" parent="Props" instance=ExtResource("12_lamp")]
 transform = Transform3D(-1, 0, 0, 0, 1, 0, 0, 0, -1, 5.5, 0.35, 20.6)
