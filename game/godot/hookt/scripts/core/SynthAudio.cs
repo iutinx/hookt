@@ -203,10 +203,21 @@ public static class SynthAudio
     }
 
     public static AudioStreamWav CatchStinger(bool rare)
+        => CatchRarityStinger(rare ? 2 : 0);
+
+    /// <summary>Rarity-tiered catch fanfare (0=Common, 1=Uncommon, 2=Rare, 3=Epic, 4=Legendary/Mythic).</summary>
+    public static AudioStreamWav CatchRarityStinger(int tier)
     {
-        float[] notes = rare ? [523.25f, 659.25f, 783.99f, 1046.50f] : [440f, 554.37f, 659.25f];
-        float step = rare ? 0.085f : 0.09f;
-        int n = (int)(SampleRate * (notes.Length * step + 0.45f));
+        float[] notes = tier switch
+        {
+            0 => [440f, 554.37f, 659.25f],
+            1 => [493.88f, 622.25f, 739.99f, 987.77f],
+            2 => [523.25f, 659.25f, 783.99f, 1046.50f],
+            3 => [523.25f, 659.25f, 783.99f, 987.77f, 1318.51f],
+            _ => [523.25f, 659.25f, 783.99f, 1046.50f, 1318.51f, 1567.98f],
+        };
+        float step = tier >= 3 ? 0.075f : 0.088f;
+        int n = (int)(SampleRate * (notes.Length * step + (tier >= 3 ? 0.65f : 0.45f)));
         var buf = new float[n];
         for (int i = 0; i < n; i++)
         {
@@ -216,9 +227,33 @@ public static class SynthAudio
             {
                 float nt = t - k * step;
                 if (nt < 0f) continue;
-                float env = MathF.Min(1f, nt * 80f) * MathF.Exp(-nt * 6.5f);
+                float env = MathF.Min(1f, nt * 80f) * MathF.Exp(-nt * (tier >= 3 ? 4.8f : 6.5f));
                 float f = notes[k];
-                s += (MathF.Sin(MathF.Tau * f * nt) + 0.30f * MathF.Sin(MathF.Tau * f * 2f * nt)) * env;
+                float shimmer = tier >= 2 ? 0.16f * MathF.Sin(MathF.Tau * f * 3f * nt) : 0f;
+                s += (MathF.Sin(MathF.Tau * f * nt) + 0.30f * MathF.Sin(MathF.Tau * f * 2f * nt) + shimmer) * env;
+            }
+            buf[i] = s * 0.28f;
+        }
+        return ToWav(buf, loop: false);
+    }
+
+    public static AudioStreamWav LevelUpChime()
+    {
+        float[] notes = [587.33f, 739.99f, 880f, 1174.66f];
+        const float step = 0.07f;
+        int n = (int)(SampleRate * (notes.Length * step + 0.55f));
+        var buf = new float[n];
+        for (int i = 0; i < n; i++)
+        {
+            float t = i / (float)SampleRate;
+            float s = 0f;
+            for (int k = 0; k < notes.Length; k++)
+            {
+                float nt = t - k * step;
+                if (nt < 0f) continue;
+                float env = MathF.Min(1f, nt * 90f) * MathF.Exp(-nt * 5.2f);
+                float f = notes[k];
+                s += (MathF.Sin(MathF.Tau * f * nt) + 0.25f * MathF.Sin(MathF.Tau * f * 2f * nt)) * env;
             }
             buf[i] = s * 0.30f;
         }

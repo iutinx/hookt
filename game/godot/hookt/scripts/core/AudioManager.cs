@@ -51,6 +51,8 @@ public partial class AudioManager : Node
     public override void _Process(double delta)
     {
         float dt = Mathf.Min(0.1f, (float)delta);
+        if (_fx != null && !GodotObject.IsInstanceValid(_fx)) _fx = null;
+        if (_player != null && !GodotObject.IsInstanceValid(_player)) _player = null;
         _fx ??= GetTree().GetFirstNodeInGroup("free_glyph_fx") as FreeGlyphFx;
         _player ??= GetTree().GetFirstNodeInGroup("player") as Node3D;
 
@@ -148,8 +150,12 @@ public partial class AudioManager : Node
         _clips["bite"] = LoadOrSynth("bite", SynthAudio.BiteAlert);
         _clips["hook"] = LoadOrSynth("hook", SynthAudio.HookSet);
         _clips["reel_tick"] = LoadOrSynth("reel_tick", SynthAudio.ReelTick);
-        _clips["catch"] = LoadOrSynth("catch", () => SynthAudio.CatchStinger(rare: false));
-        _clips["catch_rare"] = LoadOrSynth("catch_rare", () => SynthAudio.CatchStinger(rare: true));
+        _clips["catch"] = LoadOrSynth("catch", () => SynthAudio.CatchRarityStinger(0));
+        _clips["catch_uncommon"] = LoadOrSynth("catch_uncommon", () => SynthAudio.CatchRarityStinger(1));
+        _clips["catch_rare"] = LoadOrSynth("catch_rare", () => SynthAudio.CatchRarityStinger(2));
+        _clips["catch_epic"] = LoadOrSynth("catch_epic", () => SynthAudio.CatchRarityStinger(3));
+        _clips["catch_legendary"] = LoadOrSynth("catch_legendary", () => SynthAudio.CatchRarityStinger(4));
+        _clips["level_up"] = LoadOrSynth("level_up", SynthAudio.LevelUpChime);
         _clips["escape"] = LoadOrSynth("escape", SynthAudio.EscapeSfx);
         _clips["ui_click"] = LoadOrSynth("ui_click", SynthAudio.UiClick);
         _clips["coin"] = LoadOrSynth("coin", SynthAudio.CoinChime);
