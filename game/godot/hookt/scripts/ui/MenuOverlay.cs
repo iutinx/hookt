@@ -248,10 +248,16 @@ public partial class MenuOverlay : Control
 
             var card = MakeSquareCard(124, 118, border, () => { _selectedJournalId = fish.Id; Refresh(); });
             var v = new VBoxContainer { Alignment = BoxContainer.AlignmentMode.Center, MouseFilter = MouseFilterEnum.Ignore };
+            v.SetAnchorsAndOffsetsPreset(LayoutPreset.FullRect);
+            v.OffsetLeft = 6;
+            v.OffsetRight = -6;
+            v.OffsetTop = 6;
+            v.OffsetBottom = -6;
             v.AddThemeConstantOverride("separation", 4);
 
-            var preview = ItemArtGenerator.MakeAsciiPreview(fish.Id, new Vector2(106, 66), new Vector2(18, 9), silhouette: !found);
+            var preview = ItemArtGenerator.MakeAsciiPreview(fish.Id, new Vector2(108, 70), new Vector2(32, 20), silhouette: !found);
             preview.SizeFlagsHorizontal = SizeFlags.ShrinkCenter;
+            preview.SizeFlagsVertical = SizeFlags.ExpandFill;
             v.AddChild(preview);
 
             var nameLbl = UiTheme.MakeLabel(found ? fish.Name : "???", 12, found ? rCol : UiTheme.TextMuted);
@@ -281,10 +287,16 @@ public partial class MenuOverlay : Control
 
             var card = MakeSquareCard(124, 118, border, () => { _selectedJournalId = rod.Id; Refresh(); });
             var v = new VBoxContainer { Alignment = BoxContainer.AlignmentMode.Center, MouseFilter = MouseFilterEnum.Ignore };
+            v.SetAnchorsAndOffsetsPreset(LayoutPreset.FullRect);
+            v.OffsetLeft = 6;
+            v.OffsetRight = -6;
+            v.OffsetTop = 6;
+            v.OffsetBottom = -6;
             v.AddThemeConstantOverride("separation", 4);
 
-            var preview = ItemArtGenerator.MakeAsciiPreview(rod.Id, new Vector2(72, 74), new Vector2(10, 14), silhouette: !owned);
+            var preview = ItemArtGenerator.MakeAsciiPreview(rod.Id, new Vector2(76, 78), new Vector2(20, 26), silhouette: !owned);
             preview.SizeFlagsHorizontal = SizeFlags.ShrinkCenter;
+            preview.SizeFlagsVertical = SizeFlags.ExpandFill;
             v.AddChild(preview);
 
             var nameLbl = UiTheme.MakeLabel(owned ? rod.Name : "???", 11, owned ? UiTheme.TextPrimary : UiTheme.TextMuted);
@@ -306,7 +318,7 @@ public partial class MenuOverlay : Control
         bool found = g.Profile.Bestiary.TryGetValue(fish.Id, out var entry);
         var rCol = UiTheme.RarityColor(fish.Rarity);
 
-        var preview = ItemArtGenerator.MakeAsciiPreview(fish.Id, new Vector2(205, 118), new Vector2(26, 13), silhouette: !found);
+        var preview = ItemArtGenerator.MakeAsciiPreview(fish.Id, new Vector2(210, 136), new Vector2(46, 28), silhouette: !found);
         preview.SizeFlagsHorizontal = SizeFlags.ShrinkCenter;
         v.AddChild(preview);
 
@@ -362,7 +374,7 @@ public partial class MenuOverlay : Control
         v.AddChild(UiTheme.MakeLabel($"Bite Speed: {rod.Base.GetValueOrDefault(Stat.BiteSpeed):F2}x", 12, UiTheme.TextPrimary));
         v.AddChild(UiTheme.MakeLabel($"Resilience: {rod.Base.GetValueOrDefault(Stat.Resilience):F0}", 12, UiTheme.TextPrimary));
 
-        var preview = ItemArtGenerator.MakeAsciiPreview(rod.Id, new Vector2(110, 145), new Vector2(14, 20), silhouette: !owned);
+        var preview = ItemArtGenerator.MakeAsciiPreview(rod.Id, new Vector2(115, 160), new Vector2(22, 34), silhouette: !owned);
         preview.SizeFlagsHorizontal = SizeFlags.ShrinkCenter;
         v.AddChild(preview);
 
@@ -434,7 +446,7 @@ public partial class MenuOverlay : Control
             cv.AddChild(UiTheme.MakeLabel($"Control:    {rod.Base.GetValueOrDefault(Stat.Control):F2}", 11, UiTheme.TextSecondary));
             cv.AddChild(UiTheme.MakeLabel($"Resilience: {rod.Base.GetValueOrDefault(Stat.Resilience):F0}", 11, UiTheme.TextSecondary));
 
-            var art = ItemArtGenerator.MakeAsciiPreview(rod.Id, new Vector2(115, 165), new Vector2(14, 22), silhouette: false);
+            var art = ItemArtGenerator.MakeAsciiPreview(rod.Id, new Vector2(120, 175), new Vector2(24, 38), silhouette: false);
             art.SizeFlagsHorizontal = SizeFlags.ShrinkCenter;
             art.SizeFlagsVertical = SizeFlags.ExpandFill;
             cv.AddChild(art);
@@ -507,7 +519,7 @@ public partial class MenuOverlay : Control
             modLbl.AutowrapMode = TextServer.AutowrapMode.WordSmart;
             bcv.AddChild(modLbl);
 
-            var bArt = ItemArtGenerator.MakeAsciiPreview(bait.Id, new Vector2(56, 56), new Vector2(10, 10));
+            var bArt = ItemArtGenerator.MakeAsciiPreview(bait.Id, new Vector2(60, 60), new Vector2(18, 18));
             bArt.SizeFlagsHorizontal = SizeFlags.ShrinkCenter;
             bcv.AddChild(bArt);
 
@@ -674,7 +686,7 @@ public partial class MenuOverlay : Control
                 topRow.AddChild(wtLbl);
                 tv.AddChild(topRow);
 
-                var art = ItemArtGenerator.MakeAsciiPreview(fish.Id, new Vector2(96, 52), new Vector2(16, 8), silhouette: false, tint: mutTint);
+                var art = ItemArtGenerator.MakeAsciiPreview(fish.Id, new Vector2(110, 68), new Vector2(30, 18), silhouette: false, tint: mutTint);
                 art.SizeFlagsHorizontal = SizeFlags.ShrinkCenter;
                 tv.AddChild(art);
 

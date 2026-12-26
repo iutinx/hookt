@@ -426,7 +426,7 @@ public partial class FishingHud : Control
         v.AddThemeConstantOverride("separation", 6);
 
         // Shadowed ASCII-art silhouette preview of the fish currently fighting on the line.
-        _reelSilhouetteArt = ItemArtGenerator.MakeAsciiPreview("fish_ashgill", new Vector2(110, 56), new Vector2(20, 10), silhouette: true);
+        _reelSilhouetteArt = ItemArtGenerator.MakeAsciiPreview("fish_ashgill", new Vector2(126, 72), new Vector2(34, 20), silhouette: true);
         _reelSilhouetteArt.SizeFlagsHorizontal = SizeFlags.ShrinkCenter;
         _reelSilhouetteMat = (ShaderMaterial)_reelSilhouetteArt.Material;
         v.AddChild(_reelSilhouetteArt);
@@ -479,7 +479,7 @@ public partial class FishingHud : Control
         vbox.AddThemeConstantOverride("separation", 5);
         _revealBadge = UiTheme.MakeLabel("", 11, UiTheme.AccentGold);
         _revealBadge.HorizontalAlignment = HorizontalAlignment.Center;
-        _revealArtTex = ItemArtGenerator.MakeAsciiPreview("fish_ashgill", new Vector2(180, 96), new Vector2(26, 13), silhouette: false);
+        _revealArtTex = ItemArtGenerator.MakeAsciiPreview("fish_ashgill", new Vector2(210, 128), new Vector2(46, 28), silhouette: false);
         _revealArtTex.SizeFlagsHorizontal = SizeFlags.ShrinkCenter;
         _revealArtMat = (ShaderMaterial)_revealArtTex.Material;
         _revealTitle = UiTheme.MakeLabel("", 16, Colors.White);
