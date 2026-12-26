@@ -1,0 +1,19 @@
+[gd_resource type="ShaderMaterial" load_steps=3 format=3]
+
+[ext_resource type="Shader" path="res://render/shaders/ascii_surface.gdshader" id="1"]
+[ext_resource type="Texture2D" path="res://render/glyph_atlas.png" id="2"]
+
+[resource]
+shader = ExtResource("1")
+shader_parameter/atlas = ExtResource("2")
+shader_parameter/has_albedo_tex = false
+shader_parameter/base_color = Color(0.22, 0.56, 0.34, 1)
+shader_parameter/use_vertex_color = false
+shader_parameter/material_row = 2
+shader_parameter/ramp_len = 16
+shader_parameter/ascii_density = 3.2
+shader_parameter/use_local_space = false
+shader_parameter/emission_strength = 0.0
+shader_parameter/water_y = -0.5
+shader_parameter/enable_wet_shore = false
+shader_parameter/noise_strength = 0.08
